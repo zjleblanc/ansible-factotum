@@ -3,6 +3,7 @@ import type { Category } from './categories.js';
 import type { Change, ChangeOp, DiffSummary, OpCounts } from './diff.js';
 import type { FactNodeView, SearchHit } from './tree.js';
 import type { HostRef, ScopeRef } from './scope.js';
+import type { PackageRow, ServiceRow, SoftwareType, StatusCounts } from './software.js';
 
 export type FactKind = 'static' | 'dynamic';
 
@@ -99,6 +100,22 @@ export interface DriftFamily {
   activity: number[];
   /** Most recent change, as a concrete example. Values are JSON-encoded leaves. */
   latest: HostRef & { path: string; op: ChangeOp; old?: string; new?: string; sha: string; ts: string };
+}
+
+/** `GET /api/hosts/:org/:inventory/:host/software?type&at&compare`. */
+export interface SoftwareResponse extends HostRef {
+  type: SoftwareType;
+  at: string;
+  /** Comparison revision, or null with `compare=none` (then `previous` is empty and every row is unchanged). */
+  compare: string | null;
+  /** Commit timestamps of `at` and `compare` (ISO). */
+  atTs: string;
+  compareTs: string | null;
+  /** False when the host's static document has no map for this type (not collected, e.g. Windows or disabled). */
+  collected: boolean;
+  counts: StatusCounts;
+  packages?: PackageRow[];
+  services?: ServiceRow[];
 }
 
 export interface IndexStatus {

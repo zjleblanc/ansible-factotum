@@ -1,20 +1,24 @@
 import {
   childViews,
+  countStatuses,
   findNode,
   nodeValue,
+  packageRows,
   parsePath,
   searchTree,
+  serviceRows,
   viewNode,
   type FactKind,
   type HostHistory,
   type HostMetrics,
   type MetricPoint,
   type SearchResponse,
+  type SoftwareResponse,
   type TreeResponse,
 } from '@factotum/core';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { blobAt, headRow, isPinned, parseKind, previousCommit, resolveRev, type Ctx } from '../context.js';
+import { blobAt, headRow, isPinned, parseKind, previousCommit, resolveRev, type CommitRow, type Ctx } from '../context.js';
 import { resolveHost, resolveScope, scopeInfos } from '../scope.js';
 import { hostSummaries } from './hosts-summary.js';
 import { toSummary, type SummaryRow } from './runs.js';
@@ -22,6 +26,35 @@ import { toSummary, type SummaryRow } from './runs.js';
 export function hostRoutes(ctx: Ctx) {
   const app = new Hono();
   const { db, docs, indexer } = ctx;
+
+  /**
+   * The comparison side of an `at`/`compare` pair: `prev` (the commit before `at`), `none`,
+   * `lastchange` (the blob before this host's most recent change at or before `at`), or a revision.
+   */
+  function resolveCompare(scopeId: number, host: string, kind: FactKind, at: CommitRow, cmpQ: string) {
+    let cmpSha: string | null = null;
+    let cmpBlob: string | null = null;
+    if (cmpQ === 'lastchange') {
+      const r = db
+        .prepare(
+          `SELECT h.prev_blob, c.sha FROM host_revs h JOIN commits c ON c.seq = h.seq
+           WHERE h.scope_id = ? AND h.host = ? AND h.kind = ? AND h.seq <= ? AND h.prev_blob IS NOT NULL ORDER BY h.seq DESC LIMIT 1`,
+        )
+        .get(scopeId, host, kind, at.seq) as { prev_blob: string; sha: string } | undefined;
+      if (r) {
+        cmpBlob = r.prev_blob;
+        const prev = previousCommit(db, (db.prepare('SELECT seq FROM commits WHERE sha = ?').get(r.sha) as { seq: number }).seq);
+        cmpSha = prev?.sha ?? null;
+      }
+    } else if (cmpQ !== 'none') {
+      const cmp = cmpQ === 'prev' ? previousCommit(db, at.seq) : resolveRev(db, cmpQ);
+      if (cmp) {
+        cmpSha = cmp.sha;
+        cmpBlob = blobAt(db, scopeId, host, kind, cmp.seq);
+      }
+    }
+    return { cmpSha, cmpBlob };
+  }
 
   /** Organization → Inventory tree the caller may see (scope picker). */
   app.get('/scopes', (c) => {
@@ -107,27 +140,7 @@ export function hostRoutes(ctx: Ctx) {
     const at = resolveRev(db, c.req.query('at'));
     const cmpQ = c.req.query('compare') ?? 'prev';
     const atBlob = blobAt(db, scopeId, host, kind, at.seq);
-    let cmpSha: string | null = null;
-    let cmpBlob: string | null = null;
-    if (cmpQ === 'lastchange') {
-      const r = db
-        .prepare(
-          `SELECT h.prev_blob, c.sha FROM host_revs h JOIN commits c ON c.seq = h.seq
-           WHERE h.scope_id = ? AND h.host = ? AND h.kind = ? AND h.seq <= ? AND h.prev_blob IS NOT NULL ORDER BY h.seq DESC LIMIT 1`,
-        )
-        .get(scopeId, host, kind, at.seq) as { prev_blob: string; sha: string } | undefined;
-      if (r) {
-        cmpBlob = r.prev_blob;
-        const prev = previousCommit(db, (db.prepare('SELECT seq FROM commits WHERE sha = ?').get(r.sha) as { seq: number }).seq);
-        cmpSha = prev?.sha ?? null;
-      }
-    } else if (cmpQ !== 'none') {
-      const cmp = cmpQ === 'prev' ? previousCommit(db, at.seq) : resolveRev(db, cmpQ);
-      if (cmp) {
-        cmpSha = cmp.sha;
-        cmpBlob = blobAt(db, scopeId, host, kind, cmp.seq);
-      }
-    }
+    const { cmpSha, cmpBlob } = resolveCompare(scopeId, host, kind, at, cmpQ);
     const usingCompare = cmpQ !== 'none' && cmpSha !== null;
     const t = await docs.tree(atBlob, usingCompare ? cmpBlob : null);
     if (!t) throw new HTTPException(404, { message: `No ${kind} facts for ${host} at ${at.sha.slice(0, 8)}` });
@@ -150,6 +163,44 @@ export function hostRoutes(ctx: Ctx) {
       children: childViews(node, { changedOnly: c.req.query('changedOnly') === '1' }, t.ifaces),
       value: withValue ? nodeValue(node, 'after') : undefined,
       beforeValue: withValue && usingCompare ? nodeValue(node, 'before') : undefined,
+    });
+  });
+
+  /**
+   * Package or service table from the static document at `at`, beside `compare`
+   * (same choices as the tree; default `prev`). Rows are sorted by name.
+   */
+  app.get(`${H}/software`, async (c) => {
+    const h = resolveHost(c, db);
+    const { host, scopeId } = h;
+    const ref = { org: h.org, inventory: h.inventory, host };
+    const type = c.req.query('type');
+    if (type !== 'packages' && type !== 'services') throw new HTTPException(400, { message: 'type must be packages or services' });
+    const at = resolveRev(db, c.req.query('at'));
+    const cmpQ = c.req.query('compare') ?? 'prev';
+    const atDoc = (await docs.load(blobAt(db, scopeId, host, 'static', at.seq)))?.doc as Record<string, unknown> | undefined;
+    if (!atDoc) throw new HTTPException(404, { message: `No static facts for ${host} at ${at.sha.slice(0, 8)}` });
+    const { cmpSha, cmpBlob } = resolveCompare(scopeId, host, 'static', at, cmpQ);
+    const usingCompare = cmpQ !== 'none' && cmpSha !== null;
+    const cmpDoc = usingCompare ? ((await docs.load(cmpBlob))?.doc as Record<string, unknown> | undefined) : undefined;
+    const after = atDoc[type];
+    // A comparison revision without the host (new host) compares against an empty map.
+    const before = usingCompare ? (cmpDoc?.[type] ?? {}) : null;
+    const rows = type === 'packages' ? packageRows(after, before) : serviceRows(after, before);
+
+    if (isPinned(c.req.query('at')) && (cmpQ === 'none' || isPinned(cmpQ))) {
+      c.header('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+    return c.json<SoftwareResponse>({
+      ...ref,
+      type,
+      at: at.sha,
+      compare: usingCompare ? cmpSha : null,
+      atTs: at.ts,
+      compareTs: usingCompare ? ((db.prepare('SELECT ts FROM commits WHERE sha = ?').get(cmpSha) as { ts: string } | undefined)?.ts ?? null) : null,
+      collected: !!after && typeof after === 'object' && Object.keys(after).length > 0,
+      counts: countStatuses(rows),
+      ...(type === 'packages' ? { packages: rows as SoftwareResponse['packages'] } : { services: rows as SoftwareResponse['services'] }),
     });
   });
 

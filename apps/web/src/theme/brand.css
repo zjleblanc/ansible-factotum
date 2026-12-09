@@ -78,10 +78,27 @@ code, .fx-mono { font-family: var(--fx-mono); }
 
 :focus-visible { outline: 2px solid var(--pf-t--global--color--brand--default); outline-offset: 2px; }
 
+/* Masthead: PatternFly sizes the brand column to the content's min width (narrow screens) or to the
+   sidebar width (≥ 75rem, via subgrid), so a wider brand overflows onto the content (the filters).
+   Size it to the brand instead: at least the sidebar width, so the filters still line up with the page
+   content, but never narrower than whatever the brand holds. The content column may shrink and wrap. */
+.pf-v6-c-page > .pf-v6-c-masthead.fx-masthead {
+  --pf-v6-c-masthead--m-display-inline--GridTemplateColumns: max-content minmax(0, 1fr);
+}
+@media (min-width: 75rem) {
+  .pf-v6-c-page > .pf-v6-c-masthead.fx-masthead {
+    --pf-v6-c-masthead--m-display-inline--GridTemplateColumns: minmax(var(--pf-v6-c-page__sidebar--Width), max-content) minmax(0, 1fr);
+  }
+}
+.fx-masthead .pf-v6-c-masthead__content { min-inline-size: 0; }
+.fx-masthead .pf-v6-c-toolbar .pf-v6-c-toolbar__content-section { flex-wrap: wrap; row-gap: var(--pf-t--global--spacer--sm); }
+/* PatternFly fixes the logo at 11.8125rem wide (an image-only logo) and caps its content at 100%; our logo is image +
+   text (+ anything added later), so let it size to its content and let that size the brand column. */
+.pf-v6-c-masthead.fx-masthead { --pf-v6-c-masthead__logo--Width: auto; }
+.fx-masthead :is(.pf-v6-c-masthead__logo, .fx-logo) { max-inline-size: none; }
 /* Brand masthead mark */
-.fx-logo { display: inline-flex; align-items: center; gap: .5rem; font-family: var(--pf-t--global--font--family--heading); font-weight: 600; font-size: 1.125rem; color: var(--pf-t--global--text--color--regular); text-decoration: none; }
+.fx-logo { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; font-family: var(--pf-t--global--font--family--heading); font-weight: 600; font-size: 1.125rem; color: var(--pf-t--global--text--color--regular); text-decoration: none; }
 .fx-logo img { inline-size: 32px; block-size: 32px; flex: none; }
-.fx-logo small { white-space: nowrap; font-weight: 400; color: var(--pf-t--global--text--color--subtle); font-size: .875rem; }
 
 /* ---- Layout ---- */
 .fx-grid { display: grid; gap: var(--pf-t--global--spacer--md); grid-template-columns: repeat(12, minmax(0, 1fr)); }
@@ -100,7 +117,6 @@ code, .fx-mono { font-family: var(--fx-mono); }
 .fx-kpis { display: grid; gap: var(--pf-t--global--spacer--md); grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
 .fx-kpi-label { color: var(--pf-t--global--text--color--subtle); font-size: var(--pf-t--global--font--size--sm); display: flex; align-items: center; gap: .375rem; }
 .fx-kpi-value { font-size: 2rem; font-weight: 600; line-height: 1.1; margin-block-start: .25rem; }
-.fx-kpi-hero .fx-kpi-value { font-size: 3rem; }
 .fx-kpi-meta { color: var(--pf-t--global--text--color--subtle); font-size: var(--pf-t--global--font--size--xs); margin-block-start: .25rem; }
 
 /* Heatmap */
@@ -137,6 +153,34 @@ code, .fx-mono { font-family: var(--fx-mono); }
 .fx-drift-strip > i:hover { outline: 1px solid var(--pf-t--global--text--color--regular); outline-offset: 1px; }
 .fx-drift-latest { font-size: var(--pf-t--global--font--size--xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fx-drift-old { color: var(--pf-t--global--text--color--subtle); }
+
+/* Package / service tables (host page): current = teal (viewing), previous = purple (baseline).
+   Each revision is one rounded block (one column for packages, State + Start at boot for services),
+   separated by a gap. The gap is a transparent inline border on the block's edge cells, so cells
+   inside a block stay joined; row rules are inset shadows so they stop at the gap. */
+.fx-sw-table { border-collapse: separate; border-spacing: 0; }
+.fx-sw-table tbody td { border-block-end: 0; box-shadow: inset 0 calc(-1 * var(--pf-v6-c-table__tr--BorderBlockEndWidth)) 0 var(--pf-v6-c-table__tr--BorderBlockEndColor); }
+.fx-sw-table tbody tr:last-child td { box-shadow: none; }
+.fx-sw-table tr, .fx-sw-table thead tr { border-block-end: 0; }
+.fx-sw-table .fx-sw-start { border-inline-start: var(--pf-t--global--spacer--xs) solid transparent; background-clip: padding-box; }
+.fx-sw-table .fx-sw-end { border-inline-end: var(--pf-t--global--spacer--xs) solid transparent; background-clip: padding-box; }
+.fx-sw-table .fx-sw-cur { background-color: var(--fx-series-wash); }
+.fx-sw-table .fx-sw-prev { background-color: var(--fx-accent-subtle); }
+.fx-sw-table th.fx-sw-cur { color: var(--fx-series); }
+.fx-sw-table th.fx-sw-prev { color: var(--fx-accent); }
+.fx-sw-table th.fx-sw-top { border-start-start-radius: calc(var(--fx-radius) + var(--pf-t--global--spacer--xs)); border-start-end-radius: calc(var(--fx-radius) + var(--pf-t--global--spacer--xs)); }
+.fx-sw-table th.fx-sw-sub { font-weight: 400; color: var(--pf-t--global--text--color--subtle); }
+.fx-sw-table tbody tr:last-child td.fx-sw-start { border-end-start-radius: calc(var(--fx-radius) + var(--pf-t--global--spacer--xs)); }
+.fx-sw-table tbody tr:last-child td.fx-sw-end { border-end-end-radius: calc(var(--fx-radius) + var(--pf-t--global--spacer--xs)); }
+/* Values: changed rows color their revision values; for services only the value that changed. */
+.fx-sw-table tr[data-op] td.fx-mono.fx-sw-cur, .fx-sw-table tr[data-op] td.fx-sw-cur[data-changed] { color: var(--fx-series); font-weight: 600; }
+.fx-sw-table tr[data-op] td.fx-mono.fx-sw-prev, .fx-sw-table tr[data-op] td.fx-sw-prev[data-changed] { color: var(--fx-accent); }
+.fx-sw-table tr:not([data-op]) td.fx-sw-prev { color: var(--pf-t--global--text--color--subtle); }
+.fx-sw-table tr[data-op] td:is(.fx-sw-cur, .fx-sw-prev) .fx-subtle { color: inherit; opacity: .75; }
+.fx-sw-head { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; }
+.fx-sw-when { font-weight: 400; white-space: nowrap; }
+.fx-sw-name { display: inline-flex; align-items: center; gap: .375rem; overflow-wrap: anywhere; }
+.fx-sw-versions { display: grid; gap: .125rem; overflow-wrap: anywhere; }
 
 /* Diff list */
 .fx-diff { display: grid; gap: 2px; font-family: var(--fx-mono); font-size: var(--pf-t--global--font--size--sm); }
@@ -245,4 +289,3 @@ code, .fx-mono { font-family: var(--fx-mono); }
 .fx-host-name { display: inline-flex; align-items: center; gap: var(--pf-t--global--spacer--xs); min-inline-size: 0; }
 .fx-scope-label { font-family: var(--pf-t--global--font--family--body); font-weight: normal; }
 /* The tagline would collide with the scope picker on narrower screens. */
-@media (max-width: 1799px) { .fx-logo small { display: none; } }

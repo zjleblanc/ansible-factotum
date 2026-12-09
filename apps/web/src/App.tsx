@@ -105,7 +105,7 @@ export function App() {
   // is true. That flag comes from Page's resize observer, which requires
   // isManagedSidebar — without it the nav stays translateX(-100%) / opacity 0.
   const masthead = (
-    <Masthead>
+    <Masthead className="fx-masthead">
       <MastheadMain>
         <MastheadToggle>
           <PageToggleButton isHamburgerButton={false} variant="plain" aria-label="Toggle navigation">
@@ -115,7 +115,7 @@ export function App() {
         <MastheadBrand>
           <MastheadLogo component={(p: object) => <NavLink to={withScope('/', scope)} {...p} />}>
             <span className="fx-logo">
-              <Logo /> Factotum <small>inventory facts &amp; drift</small>
+              <Logo /> Factotum
             </span>
           </MastheadLogo>
         </MastheadBrand>

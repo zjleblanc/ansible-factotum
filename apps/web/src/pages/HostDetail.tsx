@@ -26,7 +26,7 @@ import {
   ToolbarContent,
   ToolbarItem,
 } from '@patternfly/react-core';
-import { Activity, FolderTree, GitCommitHorizontal, GitCompareArrows, History, Server, TriangleAlert } from 'lucide-react';
+import { Activity, Cog, FolderTree, GitCommitHorizontal, GitCompareArrows, History, Package, Server, TriangleAlert } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useDiff, useHostHistory, useHosts, useMetrics } from '../api/hooks';
 import { Sparkline } from '../components/charts';
@@ -36,12 +36,17 @@ import { NodeDetail } from '../components/NodeDetail';
 import { OpBadges } from '../components/OpIcon';
 import { RevChip } from '../components/RevChip';
 import { RevisionPicker } from '../components/RevisionPicker';
+import { SoftwareTable } from '../components/SoftwareTable';
 import { duration, fullDateTime, pct, relTime, shortDateTime, shortSha } from '../lib/format';
 import { RunRef } from '../components/RunRef';
 import { useScopeCrumbs } from '../components/ScopeCrumbs';
 import { useLinks } from '../lib/scope';
 
-type TabKey = 'changes' | 'facts' | 'history' | 'metrics';
+type TabKey = 'changes' | 'facts' | 'packages' | 'services' | 'metrics' | 'history';
+/** Tabs that read one revision against another (the At / Compared to pickers). */
+const REV_TABS: TabKey[] = ['changes', 'facts', 'packages', 'services'];
+/** Package and service tables come from static facts only. */
+const STATIC_TABS: TabKey[] = ['packages', 'services'];
 
 export default function HostDetail() {
   const params = useParams();
@@ -68,6 +73,8 @@ export default function HostDetail() {
   const hosts = useHosts({ org: host.org, inventory: host.inventory });
   const summary = hosts.data?.find((h) => sameHost(h, host));
   const crumbs = useScopeCrumbs(host, '/hosts');
+  // Packages and services live in the static document, so their revision pickers list static revisions.
+  const revKind: FactKind = STATIC_TABS.includes(tab) ? 'static' : kind;
 
   return (
     <>
@@ -113,19 +120,21 @@ export default function HostDetail() {
       <PageSection>
         <Toolbar>
           <ToolbarContent>
+            {!STATIC_TABS.includes(tab) && (
             <ToolbarItem>
               <ToggleGroup aria-label="Fact kind">
                 <ToggleGroupItem text="Static (drift)" isSelected={kind === 'static'} onChange={() => set({ kind: 'static', path: undefined })} />
                 <ToggleGroupItem text="Dynamic (state)" isSelected={kind === 'dynamic'} onChange={() => set({ kind: 'dynamic', path: undefined })} />
               </ToggleGroup>
             </ToolbarItem>
-            {(tab === 'changes' || tab === 'facts') && (
+            )}
+            {REV_TABS.includes(tab) && (
               <>
                 <ToolbarItem>
-                  <RevisionPicker host={host} kind={kind} mode="at" label="At" value={at} onChange={(v) => set({ at: v === 'HEAD' ? undefined : v })} />
+                  <RevisionPicker host={host} kind={revKind} mode="at" label="At" value={at} onChange={(v) => set({ at: v === 'HEAD' ? undefined : v })} />
                 </ToolbarItem>
                 <ToolbarItem>
-                  <RevisionPicker host={host} kind={kind} mode="compare" label="Compared to" value={compare} onChange={(v) => set({ compare: v === 'prev' ? undefined : v })} />
+                  <RevisionPicker host={host} kind={revKind} mode="compare" label="Compared to" value={compare} onChange={(v) => set({ compare: v === 'prev' ? undefined : v })} />
                 </ToolbarItem>
               </>
             )}
@@ -136,7 +145,7 @@ export default function HostDetail() {
           <Tab eventKey="changes" title={<TabTitleText><span className="fx-icon-inline"><GitCompareArrows size={14} aria-hidden /> Changes</span></TabTitleText>}>
             <ChangesTab host={host} kind={kind} at={at} compare={compare} />
           </Tab>
-          <Tab eventKey="facts" title={<TabTitleText><span className="fx-icon-inline"><FolderTree size={14} aria-hidden /> Fact tree</span></TabTitleText>}>
+          <Tab eventKey="facts" title={<TabTitleText><span className="fx-icon-inline"><FolderTree size={14} aria-hidden /> Facts</span></TabTitleText>}>
             <div className="fx-split" style={{ marginBlockStart: '1rem' }}>
               <Card>
                 <CardHeader actions={{ actions: <Switch id="changed-only" label="Changed only" isChecked={changedOnly} onChange={(_e, v) => set({ changed: v ? '1' : undefined })} isReversed />, hasNoOffset: true }}>
@@ -159,11 +168,17 @@ export default function HostDetail() {
               </div>
             </div>
           </Tab>
-          <Tab eventKey="history" title={<TabTitleText><span className="fx-icon-inline"><History size={14} aria-hidden /> History</span></TabTitleText>}>
-            <HistoryTab host={host} kind={kind} onPick={(sha) => set({ tab: 'changes', at: sha, compare: undefined })} />
+          <Tab eventKey="packages" title={<TabTitleText><span className="fx-icon-inline"><Package size={14} aria-hidden /> Packages</span></TabTitleText>}>
+            <SoftwareTable host={host} type="packages" at={at} compare={compare} />
+          </Tab>
+          <Tab eventKey="services" title={<TabTitleText><span className="fx-icon-inline"><Cog size={14} aria-hidden /> Services</span></TabTitleText>}>
+            <SoftwareTable host={host} type="services" at={at} compare={compare} />
           </Tab>
           <Tab eventKey="metrics" title={<TabTitleText><span className="fx-icon-inline"><Activity size={14} aria-hidden /> Metrics</span></TabTitleText>}>
             <MetricsTab host={host} />
+          </Tab>
+          <Tab eventKey="history" title={<TabTitleText><span className="fx-icon-inline"><History size={14} aria-hidden /> History</span></TabTitleText>}>
+            <HistoryTab host={host} kind={kind} onPick={(sha) => set({ tab: 'changes', at: sha, compare: undefined })} />
           </Tab>
         </Tabs>
       </PageSection>

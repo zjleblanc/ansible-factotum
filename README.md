@@ -7,7 +7,7 @@ commit-backed history. You can explore it down to any individual fact.
 
 - **Overview dashboard.** KPIs, a drift heatmap (hosts × commits), drift by category, hosts changed per run, the most-drifting facts, run notes, and a current-state host table.
 - **Inventory explorer.** An inventory → host → static/dynamic → fact tree that loads lazily. Change badges (+ added, − removed, ✎ modified) roll up to every ancestor. Includes search and a detail pane.
-- **Host detail.** A diff between any two revisions, a fact tree with a revision picker, the host's revision history, and sparklines of its dynamic metrics.
+- **Host detail.** Tabs for Changes (a diff between any two revisions), Facts (the fact tree), Packages and Services (searchable tables of current vs. previous versions and states, filterable to what changed), Metrics (sparklines of dynamic metrics) and History. The At / Compared to pickers apply to the first four.
 - **Runs & history.** Paginated run history, with per-host static and dynamic diffs for each run.
 - **Fact lens.** One fact path across every host. It flags hosts that differ from the majority and shows when each host changed.
 
@@ -132,7 +132,7 @@ Without `FACTOTUM_REPO_PATH`, the server manages its own partial clone of `FACTO
 (each of these accepts `org` and `inventory` filters) ·
 `/api/hosts/:org/:inventory/:host/history?kind&cursor&drift` ·
 `/api/hosts/:org/:inventory/:host/tree?kind&at&compare&path&changedOnly&values` · `/api/hosts/:org/:inventory/:host/search?q` ·
-`/api/hosts/:org/:inventory/:host/metrics` · `/api/runs/:org/:inventory/:runId` ·
+`/api/hosts/:org/:inventory/:host/metrics` · `/api/hosts/:org/:inventory/:host/software?type=packages|services&at&compare` · `/api/runs/:org/:inventory/:runId` ·
 `/api/diff?org&inventory&host&kind&from&to` · `/api/facts/path-history?org&inventory&host&path&deep` · `/api/index/status` ·
 `POST /api/refresh` (use it as a webhook from the collection job) · `GET /api/events` (SSE) · `/healthz` · `/readyz`.
 

@@ -12,6 +12,17 @@
 ### Fixes
 - Build core before running test and typecheck ([3029487](https://github.com/zjleblanc/ansible-factotum/commit/3029487399086b4be443adcd9c22e6a504acc9a0))
 
+## 2026-12-09 — Add package and service comparison tables on host detail
+
+### Added
+- Host detail Packages and Services tabs: searchable tables of current vs. previous versions and states, filterable to what changed, driven by the same At / Compared to pickers as Changes and Facts
+- `GET /api/hosts/:org/:inventory/:host/software?type=packages|services&at&compare` and shared `@factotum/core` row builders (`packageRows` / `serviceRows`) with tests
+
+### Changed
+- Host detail: rename Fact tree → Facts; move History after Metrics; hide the static/dynamic toggle on package and service tabs (static facts only)
+- Masthead: drop the tagline and size the brand column so the logo no longer overflows onto the scope filters
+- Dashboard KPI: label “Hosts with Drift” and drop the oversized hero value
+
 ## 2026-12-09 — Build core before test and typecheck
 
 ### Changed

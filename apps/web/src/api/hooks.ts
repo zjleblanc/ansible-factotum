@@ -13,6 +13,8 @@ import type {
   ScopeInfo,
   ScopeRef,
   SearchResponse,
+  SoftwareResponse,
+  SoftwareType,
   TreeResponse,
   HostRef,
 } from '@factotum/core';
@@ -108,6 +110,14 @@ export const useDiff = (host: HostRef, kind: FactKind, to?: Rev, from?: Rev, ena
     queryKey: ['diff', hostKey(host), kind, to ?? 'HEAD', from ?? 'prev'],
     queryFn: () => api<DiffResponse>('/diff', { ...host, kind, to, from }),
     enabled,
+    placeholderData: keepPreviousData,
+  });
+
+/** Package or service table at `at` beside `compare` (static document; default compare: previous commit). */
+export const useSoftware = (host: HostRef, type: SoftwareType, at?: Rev, compare?: Rev) =>
+  useQuery({
+    queryKey: ['software', hostKey(host), type, at ?? 'HEAD', compare ?? 'prev'],
+    queryFn: () => api<SoftwareResponse>(`${hostBase(host)}/software`, { type, at, compare }),
     placeholderData: keepPreviousData,
   });
 

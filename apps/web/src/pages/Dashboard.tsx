@@ -21,9 +21,9 @@ import { DriftFamilies } from '../components/DriftFamilies';
 import { HostTable } from '../components/HostTable';
 import { dateTime, formatCommitMessage, fullDateTime, num, relTime, runLabel, runSummary, shortDateTime, shortSha } from '../lib/format';
 
-function Kpi({ icon: Icon, label, value, meta, hero }: { icon: typeof Server; label: string; value: React.ReactNode; meta?: React.ReactNode; hero?: boolean }) {
+function Kpi({ icon: Icon, label, value, meta }: { icon: typeof Server; label: string; value: React.ReactNode; meta?: React.ReactNode }) {
   return (
-    <Card isCompact className={hero ? 'fx-kpi-hero' : undefined}>
+    <Card isCompact>
       <CardBody>
         <div className="fx-kpi-label">
           <Icon size={14} aria-hidden /> {label}
@@ -40,11 +40,10 @@ function Kpis({ o }: { o: Overview }) {
   return (
     <div className="fx-kpis">
       <Kpi
-        hero
         icon={GitCompareArrows}
-        label="Hosts drifted, latest run"
+        label="Hosts with Drift"
         value={num(o.totals.driftedLastRun)}
-        meta={`${num(o.totals.staticChangesLastRun)} static fact changes`}
+        meta={`Latest run · ${num(o.totals.staticChangesLastRun)} static fact changes`}
       />
       <Kpi icon={Server} label="Hosts" value={num(o.totals.hosts)} meta={`${num(o.totals.runs)} runs recorded`} />
       <Kpi
