@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.0.3](https://github.com/zjleblanc/ansible-factotum/releases/tag/v0.0.3) — 2026-12-09
+
+### Fixes
+- Clarify package and service change marks with +/- and AA-safe colors ([f1a752c](https://github.com/zjleblanc/ansible-factotum/commit/f1a752cde35aba878a071345eb2abe09c7bd00b2))
+
 ## [0.0.2](https://github.com/zjleblanc/ansible-factotum/releases/tag/v0.0.2) — 2026-12-09
 
 ### Features
