@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: factotum
+labels:
+  - pairs:
+      app.kubernetes.io/name: factotum
+      app.kubernetes.io/part-of: ansible-factotum
+    includeSelectors: true
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - route.yaml
+# Git credentials are optional for public stores. Create them out-of-band:
+#   oc -n factotum create secret generic factotum-git --from-literal=GIT_TOKEN=<token>
+# (see secret.example.yaml)

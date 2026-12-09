@@ -1,0 +1,169 @@
+import {
+  childViews,
+  findNode,
+  nodeValue,
+  parsePath,
+  searchTree,
+  viewNode,
+  type FactKind,
+  type HostHistory,
+  type HostMetrics,
+  type MetricPoint,
+  type SearchResponse,
+  type TreeResponse,
+} from '@factotum/core';
+import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { blobAt, headRow, isPinned, parseKind, previousCommit, resolveRev, type Ctx } from '../context.js';
+import { hostSummaries } from './hosts-summary.js';
+import { toSummary, type SummaryRow } from './runs.js';
+
+export function hostRoutes(ctx: Ctx) {
+  const app = new Hono();
+  const { db, docs, indexer } = ctx;
+
+  app.get('/hosts', async (c) => {
+    const head = headRow(db);
+    if (!head) return c.json([]);
+    c.header('Cache-Control', 'no-cache');
+    return c.json(await hostSummaries(ctx, head.seq));
+  });
+
+  /**
+   * Revisions where this host's fact files changed (newest first). Cheap: read
+   * from host_revs, which is complete for all history after Tier 0. Diff
+   * summaries are attached where indexed; pass `summaries=1` to index on demand.
+   */
+  app.get('/hosts/:host/history', async (c) => {
+    const host = c.req.param('host');
+    const kindQ = c.req.query('kind');
+    const kinds: FactKind[] = kindQ ? [parseKind(kindQ)] : ['static', 'dynamic'];
+    const limit = Math.min(Number(c.req.query('limit') ?? 50), 500);
+    const cursor = Number(c.req.query('cursor') ?? Number.MAX_SAFE_INTEGER);
+    const driftOnly = c.req.query('drift') === '1';
+    const rows = db
+      .prepare(
+        `SELECT h.seq, h.kind, h.blob, h.prev_blob, c.sha, c.ts, c.run_id, c.message, c.indexed
+         FROM host_revs h JOIN commits c ON c.seq = h.seq
+         WHERE h.host = ? AND h.kind IN (${kinds.map(() => '?').join(',')}) AND h.seq < ?
+         ${driftOnly ? 'AND h.prev_blob IS NOT NULL' : ''}
+         ORDER BY h.seq DESC, h.kind DESC LIMIT ?`,
+      )
+      .all(host, ...kinds, cursor, limit + 1) as {
+      seq: number;
+      kind: FactKind;
+      blob: string | null;
+      prev_blob: string | null;
+      sha: string;
+      ts: string;
+      run_id: string | null;
+      message: string;
+      indexed: number;
+    }[];
+    const page = rows.slice(0, limit);
+    if (c.req.query('summaries') === '1') {
+      for (const r of page) if (!r.indexed) await indexer.ensureIndexed(r.seq);
+    }
+    const sumStmt = db.prepare('SELECT * FROM change_summary WHERE seq = ? AND host = ? AND kind = ?');
+    return c.json<HostHistory>({
+      host,
+      revisions: page.map((r) => {
+        const s = sumStmt.get(r.seq, host, r.kind) as SummaryRow | undefined;
+        return {
+          sha: r.sha,
+          ts: r.ts,
+          runId: r.run_id,
+          message: r.message,
+          kind: r.kind,
+          blob: r.blob,
+          summary: s ? toSummary(s) : undefined,
+        };
+      }),
+      nextCursor: rows.length > limit ? String(page.at(-1)!.seq) : null,
+    });
+  });
+
+  /**
+   * Lazy merged tree. `at` defaults to HEAD; `compare` defaults to the previous
+   * commit (HEAD~1). `compare=none` gives a plain tree; `compare=lastchange`
+   * compares against the blob before this host's most recent change.
+   */
+  app.get('/hosts/:host/tree', async (c) => {
+    const host = c.req.param('host');
+    const kind = parseKind(c.req.query('kind'));
+    const at = resolveRev(db, c.req.query('at'));
+    const cmpQ = c.req.query('compare') ?? 'prev';
+    const atBlob = blobAt(db, host, kind, at.seq);
+    let cmpSha: string | null = null;
+    let cmpBlob: string | null = null;
+    if (cmpQ === 'lastchange') {
+      const r = db
+        .prepare(
+          `SELECT h.prev_blob, c.sha FROM host_revs h JOIN commits c ON c.seq = h.seq
+           WHERE h.host = ? AND h.kind = ? AND h.seq <= ? AND h.prev_blob IS NOT NULL ORDER BY h.seq DESC LIMIT 1`,
+        )
+        .get(host, kind, at.seq) as { prev_blob: string; sha: string } | undefined;
+      if (r) {
+        cmpBlob = r.prev_blob;
+        const prev = previousCommit(db, (db.prepare('SELECT seq FROM commits WHERE sha = ?').get(r.sha) as { seq: number }).seq);
+        cmpSha = prev?.sha ?? null;
+      }
+    } else if (cmpQ !== 'none') {
+      const cmp = cmpQ === 'prev' ? previousCommit(db, at.seq) : resolveRev(db, cmpQ);
+      if (cmp) {
+        cmpSha = cmp.sha;
+        cmpBlob = blobAt(db, host, kind, cmp.seq);
+      }
+    }
+    const usingCompare = cmpQ !== 'none' && cmpSha !== null;
+    const t = await docs.tree(atBlob, usingCompare ? cmpBlob : null);
+    if (!t) throw new HTTPException(404, { message: `No ${kind} facts for ${host} at ${at.sha.slice(0, 8)}` });
+
+    const pathQ = c.req.query('path') ?? '';
+    const tokens = pathQ ? parsePath(pathQ) : [];
+    const node = findNode(t.root, tokens);
+    if (!node) throw new HTTPException(404, { message: `Path not found: ${pathQ}` });
+    const withValue = c.req.query('values') === '1';
+
+    if (isPinned(c.req.query('at')) && (cmpQ === 'none' || isPinned(cmpQ))) {
+      c.header('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+    return c.json<TreeResponse>({
+      host,
+      kind,
+      at: at.sha,
+      compare: usingCompare ? cmpSha : null,
+      node: viewNode(node, t.ifaces),
+      children: childViews(node, { changedOnly: c.req.query('changedOnly') === '1' }, t.ifaces),
+      value: withValue ? nodeValue(node, 'after') : undefined,
+      beforeValue: withValue && usingCompare ? nodeValue(node, 'before') : undefined,
+    });
+  });
+
+  app.get('/hosts/:host/search', async (c) => {
+    const host = c.req.param('host');
+    const kind = parseKind(c.req.query('kind'));
+    const q = (c.req.query('q') ?? '').trim();
+    if (q.length < 2) return c.json<SearchResponse>({ hits: [] });
+    const at = resolveRev(db, c.req.query('at'));
+    const t = await docs.tree(blobAt(db, host, kind, at.seq), null);
+    return c.json<SearchResponse>({ hits: t ? searchTree(t.root, q, 200) : [] });
+  });
+
+  app.get('/hosts/:host/metrics', (c) => {
+    const host = c.req.param('host');
+    const limit = Math.min(Number(c.req.query('limit') ?? 200), 5000);
+    const keys = (c.req.query('keys') ?? 'loadavg.1m,loadavg.5m,memory.used_pct,mount.max_used_pct,uptime_seconds')
+      .split(',')
+      .filter(Boolean);
+    const stmt = db.prepare(
+      `SELECT m.ts, c.sha, m.value FROM metrics m JOIN commits c ON c.seq = m.seq
+       WHERE m.host = ? AND m.key = ? ORDER BY m.seq DESC LIMIT ?`,
+    );
+    const series: Record<string, MetricPoint[]> = {};
+    for (const k of keys) series[k] = (stmt.all(host, k, limit) as unknown as MetricPoint[]).reverse();
+    return c.json<HostMetrics>({ host, series });
+  });
+
+  return app;
+}

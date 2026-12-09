@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <script>
+      /* FOUC prevention only. Stored: "light" | "dark" | "light dark" (system). Default: dark. */
+      (function () {
+        var s = 'dark';
+        try { s = localStorage.getItem('color-scheme') || 'dark'; } catch (e) {}
+        document.querySelector('meta[name="color-scheme"]').content = s;
+        var dark = s === 'dark' || (s === 'light dark' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('pf-v6-theme-dark', dark);
+      })();
+    </script>
+    <meta name="theme-color" content="#151515" />
+    <meta name="description" content="Ansible Factotum — estate facts, drift and history" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Factotum</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

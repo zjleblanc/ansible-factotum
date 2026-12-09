@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: factotum-config
+data:
+  FACTOTUM_REPO_URL: https://github.com/zjleblanc/ansible-factotum-store.git
+  FACTOTUM_REPO_BRANCH: main
+  # Hours between `git fetch` polls (fractions allowed; 0 disables — POST /api/refresh still works).
+  FACTOTUM_FETCH_INTERVAL: "6"
+  # Commits indexed eagerly in the background (or a duration like 90d; `all` = everything).
+  # Older history is still indexed on demand.
+  FACTOTUM_INDEX_DEPTH: "30"
+  FACTOTUM_HEATMAP_RUNS: "20"

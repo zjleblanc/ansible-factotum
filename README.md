@@ -1,0 +1,127 @@
+# ansible-factotum
+
+A lightweight web UI for the estate facts that Ansible commits to an
+[`ansible-factotum-store`](https://github.com/zjleblanc/ansible-factotum-store) git repo.
+It shows the current state of every host, drift in static facts, and an accurate,
+commit-backed history. You can explore it down to any individual fact.
+
+- **Overview dashboard.** KPIs, a drift heatmap (hosts × commits), drift by category, hosts changed per run, the most-drifting facts, run notes, and a current-state host table.
+- **Estate explorer.** An estate → host → static/dynamic → fact tree that loads lazily. Change badges (+ added, − removed, ✎ modified) roll up to every ancestor. Includes search and a detail pane.
+- **Host detail.** A diff between any two revisions, a fact tree with a revision picker, the host's revision history, and sparklines of its dynamic metrics.
+- **Runs & history.** Paginated run history, with per-host static and dynamic diffs for each run.
+- **Fact lens.** One fact path across every host. It flags hosts that differ from the majority and shows when each host changed.
+
+The stack is React 19, PatternFly 6 (including PatternFly charts), lucide icons and Red Hat brand typography. Teal is the primary color. Dark mode is the default; you can switch to light or match the system.
+
+## The store format
+
+```
+facts/<host>.static.yml   # hardware/OS/network/packages/services — changes here = drift
+facts/<host>.dynamic.yml  # load, memory, mount usage, uptime — current state, changes every run
+runs/<run_id>.json        # run summary: attempted/successful/changed/failed hosts, notes
+```
+
+Each collection run is one commit.
+
+## Normalized data model
+
+The UI never diffs YAML line by line. `packages/core` turns each fact document into canonical leaf paths:
+
+```
+facts.mounts[mount="/boot"].size_total
+packages.openssl[arch="amd64"].version
+services["sshd.service"].state
+facts.all_ipv4_addresses[="10.0.0.5"]
+```
+
+List items are keyed by **identity** (mount path, package arch, IPv6 address, and so on) using rules in
+`packages/core/src/keys.ts`. When a key isn't unique, it falls back to composite keys. Lists of scalars are treated as sets.
+So reordered lists produce **no** false drift. For example, line-based git diff of store commit `d6a3d53` shows
+dozens of changed lines in `m-ocp`'s mounts, but normalized it is exactly 9 real `inode_total` changes.
+`npm test` checks this.
+
+Every change is categorized as hardware, network, storage, OS, packages, services, security, runtime or other.
+
+## Architecture & load strategy
+
+```
+browser ── /api (JSON, gzip, SSE) ──► Node (Hono) ──► SQLite index (derived, rebuildable)
+                                              └──► git CLI ──► bare, blob-less partial clone of the store
+```
+
+The design goals are a fast first paint, a simple deployment, and deep history only when someone asks for it.
+
+| Tier | When | What | Cost |
+|---|---|---|---|
+| **0 — graph** | boot / every fetch | `git log --raw` → `commits`, `host_revs` (which blob each host file had at each commit) and `runs` | No fact blobs are read. The commit graph comes from a `--filter=blob:none` clone. Drift *events* (a static blob changed) are known for **all** history immediately. |
+| **1 — latest** | right after each sync | Diffs HEAD against HEAD~1 for every host file that changed | The dashboard and host pages open warm. |
+| **2 — history** | in the background, newest → oldest | Normalized diffs into `changes`, `change_summary` and `metrics` | Only files whose blob changed are diffed, and blobs are batch-prefetched per 25 commits. `FACTOTUM_INDEX_DEPTH` caps this (default `30` commits; also `90d` or `all`). |
+| **on demand** | user asks | Any compare (`/api/diff?from&to`), *Search full history* on a fact, older pages | Results are cached by blob pair, which is content-addressed, so the cache never goes stale. |
+
+Other details:
+- The client fetches small payloads. The overview is about 10 KB (about 2 KB gzipped). Fact trees load **one level at a time**, so a 3,000-entry `packages` map is only sent if someone expands it.
+- Anything pinned to a full sha is served with `Cache-Control: immutable`. HEAD-relative views revalidate. TanStack Query caches responses on the client.
+- **Live updates.** `/api/events` (SSE) pushes index progress, plus a `head` event when new commits land, which tells the UI to refetch.
+- The index (`data/index.db`) is purely derived. Delete it and it rebuilds from git.
+
+## Development
+
+Requires Node ≥ 24 (for the built-in `node:sqlite`) and git.
+
+```sh
+npm install
+cp .env.example .env        # points at ../ansible-factotum-store by default
+npm run dev                 # server :8080 (watch) + Vite :5173 (proxying /api)
+npm test                    # core normalization/diff tests
+npm run build && npm start  # production build: one process serves API + SPA on :8080
+```
+
+Without `FACTOTUM_REPO_PATH`, the server manages its own partial clone of `FACTOTUM_REPO_URL` under `FACTOTUM_DATA_DIR`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `FACTOTUM_REPO_URL` | `zjleblanc/ansible-factotum-store` | Remote to clone (managed mode) |
+| `FACTOTUM_REPO_BRANCH` | `main` (`HEAD` with a local path) | Ref to track |
+| `FACTOTUM_REPO_PATH` | — | Use an existing local clone, without cloning or fetching (dev) |
+| `FACTOTUM_DATA_DIR` | `./data` | Clone + SQLite index |
+| `FACTOTUM_FETCH_INTERVAL` | `6` | Hours between fetches (fractions allowed; `0` = only `POST /api/refresh`, e.g. as a webhook from the collection job) |
+| `FACTOTUM_INDEX_DEPTH` | `30` | Commits indexed eagerly in the background (or `90d`; `all` = everything). Older history is indexed on demand |
+| `GIT_TOKEN` | — | Token for private stores (required for the default store), sent as a per-command auth header and never persisted |
+| `PORT` | `8080` | HTTP port |
+
+## API
+
+`GET /api/overview` · `/api/hosts` · `/api/hosts/:host/history?kind&cursor&drift` ·
+`/api/hosts/:host/tree?kind&at&compare&path&changedOnly&values` · `/api/hosts/:host/search?q` ·
+`/api/hosts/:host/metrics` · `/api/diff?host&kind&from&to` · `/api/runs?cursor` · `/api/runs/:runId` ·
+`/api/facts/path-history?host&path&deep` · `/api/facts/compare?path` · `/api/index/status` ·
+`POST /api/refresh` (use it as a webhook from the collection job) · `GET /api/events` (SSE) · `/healthz` · `/readyz`.
+
+Revisions accept `HEAD`, `HEAD~N`, a full sha, or a sha prefix. For `compare`, you can also use `prev`, `lastchange` or `none`.
+
+## Deploying to MicroShift
+
+```sh
+podman build -f Containerfile -t quay.io/your-org/factotum:latest .
+podman push quay.io/your-org/factotum:latest
+# edit deploy/overlays/microshift/kustomization.yaml (image, route host)
+oc apply -k deploy/overlays/microshift
+# private store:
+oc -n factotum create secret generic factotum-git --from-literal=GIT_TOKEN=...
+```
+
+The image is a UBI9 Node 24 minimal image with `git-core`. It runs as an arbitrary non-root UID with a read-only root filesystem. State lives on one RWO PVC (TopoLVM on MicroShift), so the Deployment runs a single replica with the `Recreate` strategy. The first boot performs the blob-less clone, which the startup probe allows time for.
+
+## Design notes
+
+- **Brand.** `apps/web/src/theme/brand.css` maps PatternFly's brand and link tokens to Red Hat teal (PatternFly ships the exact scale as `--pf-t--color--teal--*`). Red Hat Display, Text and Mono come bundled with PatternFly.
+- **Secondary accent: Red Hat purple.** It complements teal, it's the other cool secondary in Red Hat's expressive palette, and PatternFly already uses it for "info". Teal marks current state and primary actions. Purple (`--fx-accent`: purple-50 on light at 7.1:1, purple-30 on dark at 6.7:1) marks the **comparison baseline and history**:
+  - the "Compared to" revision picker and baseline revision chips (`RevChip`, beside the teal "viewing" chip),
+  - "Before" panes,
+  - secondary buttons such as *Load older* and *Search full history*,
+  - info labels such as *new host*, the new-host heatmap marker, and the history-indexing progress bar.
+
+  Status colors stay reserved: green for success, red/danger for failures and removals, yellow for caution and modifications.
+- **Color scheme.** `<meta name="color-scheme">` is the source of truth. CSS maps it back with `:has()` so `light-dark()` follows it. An inline script prevents a flash of the wrong theme, and changes sync across tabs. The default is dark; you can choose Light or Match system.
+- **Data visualization.** Charts use `@patternfly/react-charts` (Victory). `patternfly-charts.css` supplies the chart tokens, so axes, grids and tooltips follow light and dark mode. The heatmap is a PatternFly-styled CSS grid with PatternFly tooltips, because PatternFly charts has no heatmap. One teal series uses teal-60 in light mode (5.3:1 contrast) and teal-40 in dark mode (7.5:1). Drift magnitude uses a sequential teal ramp: teal 40→80 on light, teal 60→20 on dark. Both ramps pass the ordinal checks: monotone lightness, step gaps of at least 0.06, and a light end of at least 2:1 against the surface. Change types reuse PatternFly status colors and always come with an icon and label. Every chart has a hover tooltip and a "View as table" alternative, since Victory charts are not keyboard-navigable.
+- **Modern web.** The UI uses view transitions for routes and theme changes, `content-visibility` for long diff lists and trees, container-query-ready cards, `:focus-visible`, `prefers-reduced-motion`, `forced-colors`, and `toSorted`/`toReversed`. `npx modern-web-guidance legacy-scan apps/web/src` reports 0 findings.

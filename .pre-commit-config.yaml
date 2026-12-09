@@ -1,0 +1,76 @@
+default_install_hook_types:
+  - pre-commit
+  - commit-msg
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: detect-private-key
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-json
+      - id: check-case-conflict
+      - id: check-symlinks
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: fix-byte-order-marker
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.4.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args:
+          - --strict
+          - feat
+          - fix
+          - chore
+          - docs
+          - refactor
+          - test
+          - build
+          - ci
+          - perf
+          - style
+          - revert
+          - skip
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.37.1
+    hooks:
+      - id: yamllint
+        args: [-c=.yamllint, --strict]
+        files: \.ya?ml$
+
+  - repo: https://github.com/AleksaC/hadolint-py
+    rev: v2.14.0
+    hooks:
+      - id: hadolint
+        # UBI multi-stage builds use USER 0 mid-stage; microdnf pins are awkward.
+        # Fail on errors only so DL3002/DL3041 warnings stay visible but non-blocking.
+        args: [--failure-threshold=error]
+        files: (?:^|/)(?:Containerfile|Dockerfile(?:\..+)?)$
+
+  - repo: local
+    hooks:
+      # Base manifests rely on kustomize label injection; OpenShift Route has no
+      # default kubeconform schema — validate the built overlay instead.
+      - id: kubeconform
+        name: kubeconform (kubectl kustomize)
+        language: system
+        entry: bash -c 'kubectl kustomize deploy/overlays/microshift | kubeconform -strict -ignore-missing-schemas -summary -'
+        pass_filenames: false
+        files: ^deploy/
+        require_serial: true
