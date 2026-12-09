@@ -28,6 +28,8 @@ import { NavLink, Outlet, useLocation } from 'react-router';
 import { refreshStore, useIndexStatus, useLiveUpdates } from './api/hooks';
 import { relTime, shortSha } from './lib/format';
 import { ThemeToggle } from './theme/ThemeToggle';
+import { ScopePicker } from './components/ScopePicker';
+import { useScope, withScope } from './lib/scope';
 
 const NAV = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -101,6 +103,8 @@ function IndexIndicator() {
 export function App() {
   useLiveUpdates();
   const loc = useLocation();
+  // Navigation keeps the Organization/Inventory filter.
+  const scope = useScope();
 
   // PatternFly only applies pf-m-expanded below the xl breakpoint when isMobile
   // is true. That flag comes from Page's resize observer, which requires
@@ -114,7 +118,7 @@ export function App() {
           </PageToggleButton>
         </MastheadToggle>
         <MastheadBrand>
-          <MastheadLogo component={(p: object) => <NavLink to="/" {...p} />}>
+          <MastheadLogo component={(p: object) => <NavLink to={withScope('/', scope)} {...p} />}>
             <span className="fx-logo">
               <Logo /> Factotum <small>estate facts &amp; drift</small>
             </span>
@@ -124,6 +128,11 @@ export function App() {
       <MastheadContent>
         <Toolbar isFullHeight isStatic>
           <ToolbarContent>
+            <ToolbarGroup>
+              <ToolbarItem>
+                <ScopePicker />
+              </ToolbarItem>
+            </ToolbarGroup>
             <ToolbarGroup align={{ default: 'alignEnd' }} gap={{ default: 'gapSm' }}>
               <IndexIndicator />
               <ToolbarItem>
@@ -150,7 +159,7 @@ export function App() {
                   isActive={active}
                   icon={<n.icon size={16} aria-hidden />}
                   component={(p: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
-                    <NavLink {...p} to={n.to} end={n.end} viewTransition className={p.className} />
+                    <NavLink {...p} to={withScope(n.to, scope)} end={n.end} viewTransition className={p.className} />
                   )}
                 >
                   {n.label}

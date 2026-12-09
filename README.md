@@ -15,13 +15,45 @@ The stack is React 19, PatternFly 6 (including PatternFly charts), lucide icons 
 
 ## The store format
 
+Data is scoped by AAP **Organization → Inventory**. In AAP a job template belongs to one
+organization and uses one inventory, so each run writes to exactly one scope. The directory names are snake_cased real names:
+
 ```
-facts/<host>.static.yml   # hardware/OS/network/packages/services — changes here = drift
-facts/<host>.dynamic.yml  # load, memory, mount usage, uptime — current state, changes every run
-runs/<run_id>.json        # run summary: attempted/successful/changed/failed hosts, notes
+facts/<org>/<inventory>/_meta.yml          # real Organization/Inventory names + AAP ids
+facts/<org>/<inventory>/<host>.static.yml  # hardware/OS/network/packages/services — changes here = drift
+facts/<org>/<inventory>/<host>.dynamic.yml # load, memory, mount usage, uptime — current state, changes every run
+runs/<org>/<inventory>/<run_id>.json       # run summary: attempted/successful/changed/failed hosts, notes
 ```
 
-Each collection run is one commit.
+Each collection run is one commit. A host is identified by `(org, inventory, host)`, because the same hostname can
+appear in several inventories. Run ids are also unique only within their inventory.
+
+The path is the source of truth for scope; fact documents don't repeat it. When a file moves between scopes and
+its content doesn't change (same blob), the indexer treats it as a **move**, not drift, and keeps the history. That's
+how the original flat layout (`facts/<host>.*.yml`) migrated into `autodotes/autodotes_lab` without losing history.
+It also means you can fix a scope by `git mv`-ing its directory. Flat files that were never moved appear under an
+"Unscoped (legacy)" placeholder scope (`_`/`_`).
+
+### Scopes and access control
+
+Every view has a two-level filter (masthead: Organization, then Inventory), carried in the URL as `?org=&inv=`.
+On the server, every query over host or run data goes through one resolver (`apps/server/src/scope.ts`):
+
+- `allowedScopes()` returns the scopes the caller may see. Today that is all of them.
+- List endpoints intersect that with the `org`/`inventory` filter.
+- Host and run endpoints are addressed as `/:org/:inventory/...` and answer **404** for scopes outside it.
+
+No endpoint takes a raw blob or file path. To add RBAC later, make `allowedScopes()` consult the authenticated
+principal. Because each scope owns its `facts/<org>/<inventory>/` and `runs/<org>/<inventory>/` prefixes, the store
+can also be split per org (separate repos, sparse checkouts) without changing the format.
+
+## Collecting facts
+
+[`collector/`](collector/README.md) holds the reference collector: an Ansible playbook that gathers
+facts, normalizes them into the static/dynamic split above, writes the run log and pushes one (optionally
+GPG-signed) commit per run. It is what feeds the demo store, and the starting point for deploying factotum
+against your own estate, from the CLI or as an AAP job template. The app only reads git, so any
+collector that writes this layout works.
 
 ## Normalized data model
 
@@ -91,10 +123,12 @@ Without `FACTOTUM_REPO_PATH`, the server manages its own partial clone of `FACTO
 
 ## API
 
-`GET /api/overview` · `/api/hosts` · `/api/hosts/:host/history?kind&cursor&drift` ·
-`/api/hosts/:host/tree?kind&at&compare&path&changedOnly&values` · `/api/hosts/:host/search?q` ·
-`/api/hosts/:host/metrics` · `/api/diff?host&kind&from&to` · `/api/runs?cursor` · `/api/runs/:runId` ·
-`/api/facts/path-history?host&path&deep` · `/api/facts/compare?path` · `/api/index/status` ·
+`GET /api/scopes` (Organization → Inventory tree) · `/api/overview` · `/api/hosts` · `/api/runs?cursor` · `/api/facts/compare?path`
+(each of these accepts `org` and `inventory` filters) ·
+`/api/hosts/:org/:inventory/:host/history?kind&cursor&drift` ·
+`/api/hosts/:org/:inventory/:host/tree?kind&at&compare&path&changedOnly&values` · `/api/hosts/:org/:inventory/:host/search?q` ·
+`/api/hosts/:org/:inventory/:host/metrics` · `/api/runs/:org/:inventory/:runId` ·
+`/api/diff?org&inventory&host&kind&from&to` · `/api/facts/path-history?org&inventory&host&path&deep` · `/api/index/status` ·
 `POST /api/refresh` (use it as a webhook from the collection job) · `GET /api/events` (SSE) · `/healthz` · `/readyz`.
 
 Revisions accept `HEAD`, `HEAD~N`, a full sha, or a sha prefix. For `compare`, you can also use `prev`, `lastchange` or `none`.

@@ -1,4 +1,4 @@
-import type { FactKind } from '@factotum/core';
+import { hostKey, parseHostKey, type FactKind } from '@factotum/core';
 import {
   Card,
   CardBody,
@@ -21,6 +21,8 @@ import { useSearchParams } from 'react-router';
 import { useHosts } from '../api/hooks';
 import { FactBrowser } from '../components/FactBrowser';
 import { NodeDetail } from '../components/NodeDetail';
+import { HostName } from '../components/HostName';
+import { useScope } from '../lib/scope';
 
 /**
  * Estate explorer: estate → host → static|dynamic → fact tree, with the latest
@@ -28,8 +30,11 @@ import { NodeDetail } from '../components/NodeDetail';
  */
 export default function Explorer() {
   const [sp, setSp] = useSearchParams();
-  const hosts = useHosts();
-  const host = sp.get('host') ?? hosts.data?.[0]?.host ?? '';
+  const hosts = useHosts(useScope());
+  // `host` is a host key (org/inventory/host): names are only unique within an inventory.
+  const selected = sp.get('host') ? parseHostKey(sp.get('host')!) : null;
+  const host = selected ?? hosts.data?.[0] ?? null;
+  const hk = host ? hostKey(host) : '';
   const kind = (sp.get('kind') as FactKind) ?? 'static';
   const path = sp.get('path') ?? undefined;
   const changedOnly = sp.get('changed') === '1';
@@ -67,18 +72,18 @@ export default function Explorer() {
               {hosts.isLoading ? (
                 <Spinner size="md" aria-label="Loading hosts" />
               ) : (
-                <Menu isPlain onSelect={(_e, id) => set({ host: String(id), path: undefined })} activeItemId={host} selected={host}>
+                <Menu isPlain onSelect={(_e, id) => set({ host: String(id), path: undefined })} activeItemId={hk} selected={hk}>
                   <MenuContent>
                     <MenuList aria-label="Hosts">
                       {hosts.data?.map((h) => (
                         <MenuItem
-                          key={h.host}
-                          itemId={h.host}
-                          isSelected={h.host === host}
+                          key={hostKey(h)}
+                          itemId={hostKey(h)}
+                          isSelected={hostKey(h) === hk}
                           icon={<Server size={14} aria-hidden />}
                           description={h.latestStaticChanges ? `${h.latestStaticChanges} drifted facts` : h.os}
                         >
-                          <span className="fx-mono">{h.host}</span>
+                          <span className="fx-mono"><HostName host={h} /></span>
                         </MenuItem>
                       ))}
                     </MenuList>
@@ -91,7 +96,7 @@ export default function Explorer() {
           <div className="fx-split">
             <Card>
               <CardHeader>
-                <CardTitle><span className="fx-mono">{host}</span> · {kind}</CardTitle>
+                <CardTitle>{host && <span className="fx-mono"><HostName host={host} /></span>} · {kind}</CardTitle>
               </CardHeader>
               <CardBody>
                 {host && (

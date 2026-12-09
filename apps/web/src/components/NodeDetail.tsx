@@ -1,4 +1,4 @@
-import type { FactKind } from '@factotum/core';
+import type { FactKind, HostRef } from '@factotum/core';
 import { CATEGORY_LABELS } from '@factotum/core';
 import {
   Button,
@@ -20,6 +20,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { stringify } from 'yaml';
 import { usePathHistory, useTree } from '../api/hooks';
+import { useLinks } from '../lib/scope';
 import { dateTime, formatValue, fullDateTime, runLabel, shortDateTime, shortSha } from '../lib/format';
 import { OP_LABEL, OpBadges, OpIcon } from './OpIcon';
 import { RevChip } from './RevChip';
@@ -28,7 +29,8 @@ import { ValueDiff } from './ValueDiff';
 const toYaml = (v: unknown) => (v === undefined ? '' : typeof v === 'object' && v !== null ? stringify(v, { lineWidth: 0 }) : formatValue(v));
 
 /** Detail pane for a selected fact node: value, before/after, path history, cross-host lens. */
-export function NodeDetail({ host, kind, at, compare, path }: { host: string; kind: FactKind; at: string; compare: string; path?: string }) {
+export function NodeDetail({ host, kind, at, compare, path }: { host: HostRef; kind: FactKind; at: string; compare: string; path?: string }) {
+  const links = useLinks();
   const [tab, setTab] = useState<'value' | 'history'>('value');
   const [deep, setDeep] = useState(false);
   const node = useTree({ host, kind, at, compare, path, values: true }, !!path);
@@ -87,8 +89,8 @@ export function NodeDetail({ host, kind, at, compare, path }: { host: string; ki
                 <pre className="fx-pre">{toYaml(node.data.value)}</pre>
               )}
               <div>
-                <Link to={`/facts?path=${encodeURIComponent(n.path)}&kind=${kind}`} className="fx-icon-inline">
-                  <ScanSearch size={14} aria-hidden /> Compare this fact across all hosts
+                <Link to={links.to(`/facts?path=${encodeURIComponent(n.path)}&kind=${kind}`)} className="fx-icon-inline">
+                  <ScanSearch size={14} aria-hidden /> Compare this fact across hosts
                 </Link>
               </div>
             </div>
@@ -103,7 +105,7 @@ export function NodeDetail({ host, kind, at, compare, path }: { host: string; ki
                     <li key={i} className="fx-diff-row" data-op={e.op} style={{ gridTemplateColumns: '1.5rem 9rem minmax(0,1fr)' }}>
                       <OpIcon op={e.op} />
                       <span>
-                        <Link to={`/hosts/${encodeURIComponent(host)}?tab=changes&kind=${kind}&at=${e.sha}`}>{shortSha(e.sha)}</Link>
+                        <Link to={links.host(host, { tab: 'changes', kind, at: e.sha })}>{shortSha(e.sha)}</Link>
                         <div className="fx-subtle" style={{ fontSize: 'var(--pf-t--global--font--size--xs)' }}><span title={fullDateTime(e.ts)}>{shortDateTime(e.ts)}</span> · {runLabel(e.runId)}</div>
                       </span>
                       <span className="fx-diff-vals">

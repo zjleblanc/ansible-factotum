@@ -1,0 +1,13 @@
+# Example inventory for pb_factotum_collector.yml. The play targets the `factotum` group
+# (or whatever `--limit` selects). Copy and adjust; host names become the file names in the store
+# (facts/<inventory_hostname>.static.yml), so keep them stable.
+all:
+  children:
+    factotum:
+      hosts:
+        web01:
+          ansible_host: 192.0.2.10
+        db01:
+          ansible_host: 192.0.2.11
+      vars:
+        ansible_user: ansible

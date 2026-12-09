@@ -1,4 +1,4 @@
-import type { FactKind } from '@factotum/core';
+import { hostKey, sameHost, type FactKind, type HostRef } from '@factotum/core';
 import { Alert, Card, CardBody, CardHeader, CardTitle, Label, PageSection, SearchInput, Spinner, Title, ToggleGroup, ToggleGroupItem } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { Server } from 'lucide-react';
@@ -8,6 +8,8 @@ import { stringify } from 'yaml';
 import { useCompareAcross, usePathHistory } from '../api/hooks';
 import { OpIcon } from '../components/OpIcon';
 import { ValueDiff } from '../components/ValueDiff';
+import { HostName } from '../components/HostName';
+import { useLinks, useScope } from '../lib/scope';
 import { dateTime, formatValue, fullDateTime, runLabel, shortDateTime, shortSha } from '../lib/format';
 
 const show = (v: unknown) => (v !== null && typeof v === 'object' ? stringify(v, { lineWidth: 0 }) : formatValue(v));
@@ -18,14 +20,24 @@ export default function FactLens() {
   const path = sp.get('path') ?? '';
   const kind = (sp.get('kind') as FactKind) ?? 'static';
   const [draft, setDraft] = useState(path);
-  const [histHost, setHistHost] = useState<string>();
-  const cmp = useCompareAcross(path || undefined, kind);
+  const scope = useScope();
+  const links = useLinks();
+  const [histHost, setHistHost] = useState<HostRef>();
+  const cmp = useCompareAcross(scope, path || undefined, kind);
   const hist = usePathHistory(histHost, path || undefined, kind);
+  // Patch params so the scope filter (org/inv) survives.
+  const setQuery = (patch: { path?: string; kind?: FactKind }) =>
+    setSp((prev) => {
+      const n = new URLSearchParams(prev);
+      for (const [k, v] of Object.entries(patch)) v ? n.set(k, v) : n.delete(k);
+      return n;
+    });
 
-  const groups = new Map<string, string[]>();
+  // Values grouped across the hosts in scope; the majority is computed within that scope.
+  const groups = new Map<string, HostRef[]>();
   for (const v of cmp.data?.values ?? []) {
     const k = v.present ? show(v.value) : '∅ (absent)';
-    groups.set(k, [...(groups.get(k) ?? []), v.host]);
+    groups.set(k, [...(groups.get(k) ?? []), { org: v.org, inventory: v.inventory, host: v.host }]);
   }
 
   const total = cmp.data?.values.length ?? 0;
@@ -42,7 +54,7 @@ export default function FactLens() {
           style={{ marginBlockStart: '1rem' }}
           onSubmit={(e) => {
             e.preventDefault();
-            setSp({ path: draft, kind });
+            setQuery({ path: draft, kind });
           }}
         >
           <SearchInput
@@ -50,13 +62,13 @@ export default function FactLens() {
             placeholder='e.g. facts.kernel, facts.selinux.status, services["sshd.service"].state'
             value={draft}
             onChange={(_e, v) => setDraft(v)}
-            onSearch={() => setSp({ path: draft, kind })}
+            onSearch={() => setQuery({ path: draft, kind })}
             onClear={() => setDraft('')}
             style={{ minInlineSize: 'min(40rem, 100%)' }}
           />
           <ToggleGroup aria-label="Fact kind">
-            <ToggleGroupItem text="Static" isSelected={kind === 'static'} onChange={() => setSp({ path, kind: 'static' })} />
-            <ToggleGroupItem text="Dynamic" isSelected={kind === 'dynamic'} onChange={() => setSp({ path, kind: 'dynamic' })} />
+            <ToggleGroupItem text="Static" isSelected={kind === 'static'} onChange={() => setQuery({ path, kind: 'static' })} />
+            <ToggleGroupItem text="Dynamic" isSelected={kind === 'dynamic'} onChange={() => setQuery({ path, kind: 'dynamic' })} />
           </ToggleGroup>
         </form>
       </PageSection>
@@ -86,8 +98,14 @@ export default function FactLens() {
                           <Td dataLabel="Hosts">
                             <span className="fx-row">
                               {hs.map((h) => (
-                                <Label key={h} isCompact icon={<Server size={12} />} onClick={() => setHistHost(h)} color={h === histHost ? 'teal' : undefined}>
-                                  {h}
+                                <Label
+                                  key={hostKey(h)}
+                                  isCompact
+                                  icon={<Server size={12} />}
+                                  onClick={() => setHistHost(h)}
+                                  color={histHost && sameHost(h, histHost) ? 'teal' : undefined}
+                                >
+                                  <HostName host={h} />
                                 </Label>
                               ))}
                               {hasMajority && hs.length < majority && <Label isCompact color="orange">differs from majority</Label>}
@@ -100,7 +118,7 @@ export default function FactLens() {
                 </CardBody>
               </Card>
               <Card>
-                <CardHeader><CardTitle>History {histHost ? <>for <span className="fx-mono">{histHost}</span></> : ''}</CardTitle></CardHeader>
+                <CardHeader><CardTitle>History {histHost ? <>for <span className="fx-mono"><HostName host={histHost} /></span></> : ''}</CardTitle></CardHeader>
                 <CardBody>
                   {!histHost ? (
                     <p className="fx-subtle">Select a host label to see when this fact changed on it.</p>
@@ -112,7 +130,7 @@ export default function FactLens() {
                         <li key={i} className="fx-diff-row" data-op={e.op} style={{ gridTemplateColumns: '1.5rem 9rem minmax(0,1fr)' }}>
                           <OpIcon op={e.op} />
                           <span>
-                            <Link to={`/hosts/${encodeURIComponent(histHost)}?tab=changes&kind=${kind}&at=${e.sha}`}>{shortSha(e.sha)}</Link>
+                            <Link to={links.host(histHost, { tab: 'changes', kind, at: e.sha })}>{shortSha(e.sha)}</Link>
                             <div className="fx-subtle" style={{ fontSize: 'var(--pf-t--global--font--size--xs)' }}><span title={fullDateTime(e.ts)}>{shortDateTime(e.ts)}</span> · {runLabel(e.runId)}</div>
                           </span>
                           <span className="fx-diff-vals">

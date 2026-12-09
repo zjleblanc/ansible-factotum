@@ -2,10 +2,12 @@
 import type { Category } from './categories.js';
 import type { Change, DiffSummary, OpCounts } from './diff.js';
 import type { FactNodeView, SearchHit } from './tree.js';
+import type { HostRef, ScopeRef } from './scope.js';
 
 export type FactKind = 'static' | 'dynamic';
 
-export interface RunSummary {
+/** Host names inside a run (changedHosts, failedHosts, …) are bare names within the run's scope. */
+export interface RunSummary extends ScopeRef {
   runId: string;
   sha: string;
   ts: string;
@@ -29,8 +31,7 @@ export interface CommitInfo {
   runId: string | null;
 }
 
-export interface HostSummary {
-  host: string;
+export interface HostSummary extends HostRef {
   os?: string;
   kernel?: string;
   arch?: string;
@@ -50,8 +51,7 @@ export interface HostSummary {
   maxMountUsedPct?: number;
 }
 
-export interface HeatCell {
-  host: string;
+export interface HeatCell extends HostRef {
   sha: string;
   runId: string | null;
   /** Static changes; -1 = file changed but not indexed yet; 0 = no change. */
@@ -74,7 +74,7 @@ export interface Overview {
   };
   lastRun: RunSummary | null;
   recentRuns: RunSummary[];
-  heatmap: { shas: CommitInfo[]; hosts: string[]; cells: HeatCell[] };
+  heatmap: { shas: CommitInfo[]; hosts: HostRef[]; cells: HeatCell[] };
   topCategories: { category: Category; count: number }[];
   topPaths: { path: string; hosts: number; count: number }[];
   hosts: HostSummary[];
@@ -101,14 +101,12 @@ export interface HostRevision {
   summary?: DiffSummary;
 }
 
-export interface HostHistory {
-  host: string;
+export interface HostHistory extends HostRef {
   revisions: HostRevision[];
   nextCursor: string | null;
 }
 
-export interface TreeResponse {
-  host: string;
+export interface TreeResponse extends HostRef {
   kind: FactKind;
   at: string;
   compare: string | null;
@@ -118,8 +116,7 @@ export interface TreeResponse {
   beforeValue?: unknown;
 }
 
-export interface DiffResponse {
-  host: string;
+export interface DiffResponse extends HostRef {
   kind: FactKind;
   from: string | null;
   to: string;
@@ -128,7 +125,7 @@ export interface DiffResponse {
 }
 
 export interface RunDetail extends RunSummary {
-  hosts: { host: string; kind: FactKind; summary: DiffSummary }[];
+  hosts: { host: string; kind: FactKind; summary: DiffSummary }[]; // bare names in the run's scope
 }
 
 export interface MetricPoint {
@@ -137,8 +134,7 @@ export interface MetricPoint {
   value: number;
 }
 
-export interface HostMetrics {
-  host: string;
+export interface HostMetrics extends HostRef {
   series: Record<string, MetricPoint[]>;
 }
 
@@ -154,7 +150,7 @@ export interface PathHistoryEntry {
 export interface CompareAcrossHosts {
   path: string;
   kind: FactKind;
-  values: { host: string; value: unknown; present: boolean }[];
+  values: (HostRef & { value: unknown; present: boolean })[];
 }
 
 export interface SearchResponse {

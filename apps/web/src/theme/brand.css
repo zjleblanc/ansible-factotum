@@ -224,3 +224,11 @@ code, .fx-mono { font-family: var(--fx-mono); }
 .fx-picker-at .pf-v6-c-menu-toggle__icon { color: var(--fx-series); }
 /* History indexing progress = history → accent. */
 .fx-progress-accent { --pf-v6-c-progress__indicator--BackgroundColor: var(--fx-accent); --pf-v6-c-progress__bar--before--BackgroundColor: var(--fx-accent); }
+
+/* Scope (Organization → Inventory) filter and inventory labels. */
+.fx-scope-picker { margin-inline-start: var(--pf-t--global--spacer--xl); display: flex; gap: var(--pf-t--global--spacer--sm); align-items: center; flex-wrap: wrap; }
+.fx-scope-picker .pf-v6-c-menu-toggle__icon { color: var(--fx-series); }
+.fx-host-name { display: inline-flex; align-items: center; gap: var(--pf-t--global--spacer--xs); min-inline-size: 0; }
+.fx-scope-label { font-family: var(--pf-t--global--font--family--body); font-weight: normal; }
+/* The tagline would collide with the scope picker on narrower screens. */
+@media (max-width: 1599px) { .fx-logo small { display: none; } }

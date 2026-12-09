@@ -5,6 +5,7 @@ import type { Repo } from './git/repo.js';
 import type { DB } from './index/db.js';
 import type { DocStore } from './index/docs.js';
 import type { Indexer } from './index/indexer.js';
+import type { ScopeSet } from './scope.js';
 
 export interface Ctx {
   cfg: Config;
@@ -62,10 +63,10 @@ export function resolveRev(db: DB, rev: string | undefined | null): CommitRow {
 /** True if a revision expression pins an immutable commit (cacheable forever). */
 export const isPinned = (rev: string | undefined | null) => !!rev && /^[0-9a-f]{40}$/i.test(rev);
 
-export function blobAt(db: DB, host: string, kind: FactKind, seq: number): string | null {
+export function blobAt(db: DB, scopeId: number, host: string, kind: FactKind, seq: number): string | null {
   const row = db
-    .prepare('SELECT blob FROM host_revs WHERE host = ? AND kind = ? AND seq <= ? ORDER BY seq DESC LIMIT 1')
-    .get(host, kind, seq) as { blob: string | null } | undefined;
+    .prepare('SELECT blob FROM host_revs WHERE scope_id = ? AND host = ? AND kind = ? AND seq <= ? ORDER BY seq DESC LIMIT 1')
+    .get(scopeId, host, kind, seq) as { blob: string | null } | undefined;
   return row?.blob ?? null;
 }
 
@@ -73,20 +74,28 @@ export function previousCommit(db: DB, seq: number): CommitRow | undefined {
   return db.prepare('SELECT * FROM commits WHERE seq < ? ORDER BY seq DESC LIMIT 1').get(seq) as CommitRow | undefined;
 }
 
-/** Hosts whose static or dynamic file exists at `seq`. */
-export function hostsAt(db: DB, seq: number): string[] {
+export interface ScopedHost {
+  scopeId: number;
+  host: string;
+}
+
+/** Hosts in `scopes` whose static or dynamic file exists at `seq`. */
+export function hostsAt(db: DB, scopes: ScopeSet, seq: number): ScopedHost[] {
+  const w = scopes.where();
   const rows = db
     .prepare(
-      `SELECT host FROM (
-         SELECT host, kind, blob, ROW_NUMBER() OVER (PARTITION BY host, kind ORDER BY seq DESC) AS rn
-         FROM host_revs WHERE seq <= ?
-       ) WHERE rn = 1 AND blob IS NOT NULL GROUP BY host ORDER BY host`,
+      `SELECT scope_id, host FROM (
+         SELECT scope_id, host, kind, blob,
+                ROW_NUMBER() OVER (PARTITION BY scope_id, host, kind ORDER BY seq DESC) AS rn
+         FROM host_revs WHERE seq <= ? AND ${w.sql}
+       ) WHERE rn = 1 AND blob IS NOT NULL GROUP BY scope_id, host ORDER BY host, scope_id`,
     )
-    .all(seq) as { host: string }[];
-  return rows.map((r) => r.host);
+    .all(seq, ...w.params) as { scope_id: number; host: string }[];
+  return rows.map((r) => ({ scopeId: r.scope_id, host: r.host }));
 }
 
 export interface RunRow {
+  scope_id: number;
   run_id: string;
   seq: number;
   sha: string;
@@ -103,7 +112,8 @@ export interface RunRow {
   message: string;
 }
 
-export const toRun = (r: RunRow): RunSummary => ({
+export const toRun = (r: RunRow, scopes: ScopeSet): RunSummary => ({
+  ...scopes.ref(r.scope_id),
   runId: r.run_id,
   sha: r.sha,
   ts: r.ts,

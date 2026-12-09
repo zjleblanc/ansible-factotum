@@ -10,43 +10,67 @@ import type {
   PathHistoryEntry,
   RunDetail,
   RunSummary,
+  ScopeInfo,
+  ScopeRef,
   SearchResponse,
   TreeResponse,
+  HostRef,
 } from '@factotum/core';
+import { hostKey } from '@factotum/core';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { api } from './client';
+import { scopeParams, type ScopeFilter } from '../lib/scope';
+
+const enc = encodeURIComponent;
+const hostBase = (h: HostRef) => `/hosts/${enc(h.org)}/${enc(h.inventory)}/${enc(h.host)}`;
 
 /** Revision selector: 'HEAD', 'HEAD~1', a sha, or for compare: 'prev' | 'lastchange' | 'none'. */
 export type Rev = string;
 
-export const useOverview = () =>
-  useQuery({ queryKey: ['overview'], queryFn: () => api<Overview>('/overview'), placeholderData: keepPreviousData });
+/** Organization → Inventory tree the user can see (scope picker, display names). */
+export const useScopes = () => useQuery({ queryKey: ['scopes'], queryFn: () => api<ScopeInfo[]>('/scopes'), staleTime: 60_000 });
 
-export const useHosts = () => useQuery({ queryKey: ['hosts'], queryFn: () => api<HostSummary[]>('/hosts') });
+const sk = (s: ScopeFilter) => [s.org ?? '', s.inventory ?? ''];
 
-export const useRuns = () =>
+export const useOverview = (scope: ScopeFilter) =>
+  useQuery({
+    queryKey: ['overview', ...sk(scope)],
+    queryFn: () => api<Overview>('/overview', scopeParams(scope)),
+    placeholderData: keepPreviousData,
+  });
+
+export const useHosts = (scope: ScopeFilter) =>
+  useQuery({ queryKey: ['hosts', ...sk(scope)], queryFn: () => api<HostSummary[]>('/hosts', scopeParams(scope)) });
+
+export const useRuns = (scope: ScopeFilter) =>
   useInfiniteQuery({
-    queryKey: ['runs'],
-    queryFn: ({ pageParam }) => api<{ runs: RunSummary[]; nextCursor: string | null }>('/runs', { cursor: pageParam, limit: 50 }),
+    queryKey: ['runs', ...sk(scope)],
+    queryFn: ({ pageParam }) =>
+      api<{ runs: RunSummary[]; nextCursor: string | null }>('/runs', { ...scopeParams(scope), cursor: pageParam, limit: 50 }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 
-export const useRun = (runId: string | undefined) =>
-  useQuery({ queryKey: ['run', runId], queryFn: () => api<RunDetail>(`/runs/${encodeURIComponent(runId!)}`), enabled: !!runId, staleTime: Infinity });
+export const useRun = (scope: ScopeRef | undefined, runId: string | undefined) =>
+  useQuery({
+    queryKey: ['run', scope?.org, scope?.inventory, runId],
+    queryFn: () => api<RunDetail>(`/runs/${enc(scope!.org)}/${enc(scope!.inventory)}/${enc(runId!)}`),
+    enabled: !!scope && !!runId,
+    staleTime: Infinity,
+  });
 
-export const useHostHistory = (host: string, kind?: FactKind, driftOnly = false) =>
+export const useHostHistory = (host: HostRef, kind?: FactKind, driftOnly = false) =>
   useInfiniteQuery({
-    queryKey: ['host-history', host, kind, driftOnly],
+    queryKey: ['host-history', hostKey(host), kind, driftOnly],
     queryFn: ({ pageParam }) =>
-      api<HostHistory>(`/hosts/${encodeURIComponent(host)}/history`, { kind, cursor: pageParam, drift: driftOnly, summaries: true, limit: 30 }),
+      api<HostHistory>(`${hostBase(host)}/history`, { kind, cursor: pageParam, drift: driftOnly, summaries: true, limit: 30 }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 
 export interface TreeArgs {
-  host: string;
+  host: HostRef;
   kind: FactKind;
   at?: Rev;
   compare?: Rev;
@@ -55,9 +79,9 @@ export interface TreeArgs {
   values?: boolean;
 }
 
-export const treeKey = (a: TreeArgs) => ['tree', a.host, a.kind, a.at ?? 'HEAD', a.compare ?? 'prev', a.path ?? '', !!a.changedOnly, !!a.values];
+export const treeKey = (a: TreeArgs) => ['tree', hostKey(a.host), a.kind, a.at ?? 'HEAD', a.compare ?? 'prev', a.path ?? '', !!a.changedOnly, !!a.values];
 export const fetchTree = (a: TreeArgs) =>
-  api<TreeResponse>(`/hosts/${encodeURIComponent(a.host)}/tree`, {
+  api<TreeResponse>(`${hostBase(a.host)}/tree`, {
     kind: a.kind,
     at: a.at,
     compare: a.compare,
@@ -71,40 +95,40 @@ export const useTree = (a: TreeArgs, enabled = true) =>
 
 export const loadTreeChildren = (qc: QueryClient, a: TreeArgs) => qc.fetchQuery({ queryKey: treeKey(a), queryFn: () => fetchTree(a) });
 
-export const useHostSearch = (host: string, kind: FactKind, q: string, at?: Rev) =>
+export const useHostSearch = (host: HostRef, kind: FactKind, q: string, at?: Rev) =>
   useQuery({
-    queryKey: ['search', host, kind, at, q],
-    queryFn: () => api<SearchResponse>(`/hosts/${encodeURIComponent(host)}/search`, { kind, q, at }),
+    queryKey: ['search', hostKey(host), kind, at, q],
+    queryFn: () => api<SearchResponse>(`${hostBase(host)}/search`, { kind, q, at }),
     enabled: q.trim().length >= 2,
     placeholderData: keepPreviousData,
   });
 
-export const useDiff = (host: string, kind: FactKind, to?: Rev, from?: Rev, enabled = true) =>
+export const useDiff = (host: HostRef, kind: FactKind, to?: Rev, from?: Rev, enabled = true) =>
   useQuery({
-    queryKey: ['diff', host, kind, to ?? 'HEAD', from ?? 'prev'],
-    queryFn: () => api<DiffResponse>('/diff', { host, kind, to, from }),
+    queryKey: ['diff', hostKey(host), kind, to ?? 'HEAD', from ?? 'prev'],
+    queryFn: () => api<DiffResponse>('/diff', { ...host, kind, to, from }),
     enabled,
     placeholderData: keepPreviousData,
   });
 
-export const useMetrics = (host: string, keys?: string[]) =>
+export const useMetrics = (host: HostRef, keys?: string[]) =>
   useQuery({
-    queryKey: ['metrics', host, keys?.join(',')],
-    queryFn: () => api<HostMetrics>(`/hosts/${encodeURIComponent(host)}/metrics`, { keys: keys?.join(',') }),
+    queryKey: ['metrics', hostKey(host), keys?.join(',')],
+    queryFn: () => api<HostMetrics>(`${hostBase(host)}/metrics`, { keys: keys?.join(',') }),
   });
 
-export const usePathHistory = (host: string | undefined, path: string | undefined, kind: FactKind, deep = false) =>
+export const usePathHistory = (host: HostRef | undefined, path: string | undefined, kind: FactKind, deep = false) =>
   useQuery({
-    queryKey: ['path-history', host, path, kind, deep],
+    queryKey: ['path-history', host ? hostKey(host) : '', path, kind, deep],
     queryFn: () =>
-      api<{ entries: (PathHistoryEntry & { path: string })[]; complete: boolean }>('/facts/path-history', { host, path, kind, deep }),
+      api<{ entries: (PathHistoryEntry & { path: string })[]; complete: boolean }>('/facts/path-history', { ...host, path, kind, deep }),
     enabled: !!host && !!path,
   });
 
-export const useCompareAcross = (path: string | undefined, kind: FactKind) =>
+export const useCompareAcross = (scope: ScopeFilter, path: string | undefined, kind: FactKind) =>
   useQuery({
-    queryKey: ['compare-across', path, kind],
-    queryFn: () => api<CompareAcrossHosts>('/facts/compare', { path, kind }),
+    queryKey: ['compare-across', ...sk(scope), path, kind],
+    queryFn: () => api<CompareAcrossHosts>('/facts/compare', { ...scopeParams(scope), path, kind }),
     enabled: !!path,
   });
 

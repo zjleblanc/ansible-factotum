@@ -3,18 +3,26 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 /** Bump when the derived schema or normalization rules change to force a rebuild. */
-export const INDEX_VERSION = '1';
+export const INDEX_VERSION = '2';
 
 export type DB = DatabaseSync;
+
+const DERIVED_TABLES = ['commits', 'runs', 'host_revs', 'changes', 'change_summary', 'metrics', 'scopes', 'meta'];
 
 export function openDb(dataDir: string): DB {
   mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(join(dataDir, 'index.db'));
   const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
-  db.exec(schema);
-  const v = db.prepare('SELECT value FROM meta WHERE key = ?').get('index_version') as { value: string } | undefined;
+  const hasMeta = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get();
+  const v = hasMeta
+    ? (db.prepare('SELECT value FROM meta WHERE key = ?').get('index_version') as { value: string } | undefined)
+    : undefined;
   if (v?.value !== INDEX_VERSION) {
-    resetDb(db);
+    // Table shapes may have changed: drop derived tables (diff_cache is blob-keyed and survives).
+    for (const t of DERIVED_TABLES) db.exec(`DROP TABLE IF EXISTS ${t}`);
+  }
+  db.exec(schema);
+  if (v?.value !== INDEX_VERSION) {
     db.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)').run('index_version', INDEX_VERSION);
   }
   return db;
@@ -23,7 +31,7 @@ export function openDb(dataDir: string): DB {
 export function resetDb(db: DB): void {
   db.exec(`
     DELETE FROM commits; DELETE FROM runs; DELETE FROM host_revs; DELETE FROM changes;
-    DELETE FROM change_summary; DELETE FROM metrics; DELETE FROM meta WHERE key <> 'index_version';
+    DELETE FROM change_summary; DELETE FROM metrics; DELETE FROM scopes; DELETE FROM meta WHERE key <> 'index_version';
   `);
 }
 

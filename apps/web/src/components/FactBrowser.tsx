@@ -1,3 +1,4 @@
+import type { HostRef } from '@factotum/core';
 import type { ChangeOp, FactKind } from '@factotum/core';
 import { Button, SearchInput, Spinner } from '@patternfly/react-core';
 import { ArrowLeft } from 'lucide-react';
@@ -21,7 +22,7 @@ export function FactBrowser({
   selectedPath,
   onSelect,
 }: {
-  host: string;
+  host: HostRef;
   kind: FactKind;
   at?: Rev;
   compare?: Rev;

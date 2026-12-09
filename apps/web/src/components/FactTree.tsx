@@ -1,3 +1,4 @@
+import { hostKey, type HostRef } from '@factotum/core';
 import { parsePath, pathToString, type FactKind, type FactNodeView } from '@factotum/core';
 import { Spinner, TreeView, type TreeViewDataItem } from '@patternfly/react-core';
 import { useQueryClient } from '@tanstack/react-query';
@@ -25,7 +26,7 @@ function NodeName({ v, selected }: { v: FactNodeView; selected?: boolean }) {
 }
 
 export interface FactTreeProps {
-  host: string;
+  host: HostRef;
   kind: FactKind;
   at?: Rev;
   compare?: Rev;
@@ -65,7 +66,7 @@ export function FactTree({ host, kind, at, compare, changedOnly, selectedPath, o
   const [loaded, setLoaded] = useState<Map<string, FactNodeView[]>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [limits, setLimits] = useState<Map<string, number>>(new Map());
-  const argsKey = `${host}|${kind}|${at}|${compare}|${changedOnly}`;
+  const argsKey = `${hostKey(host)}|${kind}|${at}|${compare}|${changedOnly}`;
 
   // Reset lazily-loaded levels when the comparison changes.
   useEffect(() => {
@@ -163,7 +164,7 @@ export function FactTree({ host, kind, at, compare, changedOnly, selectedPath, o
   return (
     <div className={`fx-tree-scroll${root.isPlaceholderData ? ' fx-refetching' : ''}`}>
       <TreeView
-        aria-label={`${kind} facts for ${host}`}
+        aria-label={`${kind} facts for ${host.host}`}
         data={data}
         hasBadges
         hasGuides

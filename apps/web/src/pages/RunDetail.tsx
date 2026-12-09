@@ -1,4 +1,4 @@
-import type { FactKind } from '@factotum/core';
+import type { FactKind, HostRef } from '@factotum/core';
 import {
   Alert,
   Breadcrumb,
@@ -19,17 +19,23 @@ import { Link, useParams } from 'react-router';
 import { useDiff, useRun } from '../api/hooks';
 import { DiffList } from '../components/DiffList';
 import { OpBadges } from '../components/OpIcon';
+import { useScopeCrumbs } from '../components/ScopeCrumbs';
+import { useLinks } from '../lib/scope';
 import { fullDateTime, parseRunId, runLabel, shortDateTime, shortSha } from '../lib/format';
 
-function HostDiff({ host, kind, sha }: { host: string; kind: FactKind; sha: string }) {
+function HostDiff({ host, kind, sha }: { host: HostRef; kind: FactKind; sha: string }) {
+  const links = useLinks();
   const d = useDiff(host, kind, sha);
   if (d.isLoading) return <Spinner size="md" aria-label="Loading diff" />;
-  return d.data ? <DiffList changes={d.data.changes} pathHref={(c) => `/hosts/${encodeURIComponent(host)}?tab=facts&kind=${kind}&at=${sha}&changed=1&path=${encodeURIComponent(c.path)}`} /> : null;
+  return d.data ? <DiffList changes={d.data.changes} pathHref={(c) => links.host(host, { tab: 'facts', kind, at: sha, changed: '1', path: c.path })} /> : null;
 }
 
 export default function RunDetail() {
-  const { runId = '' } = useParams();
-  const run = useRun(runId);
+  const { org = '', inventory = '', runId = '' } = useParams();
+  const scope = { org, inventory };
+  const run = useRun(scope, runId);
+  const links = useLinks();
+  const crumbs = useScopeCrumbs(scope, '/runs');
   const [open, setOpen] = useState<Set<string>>(new Set());
   if (run.isLoading) return <PageSection><Spinner aria-label="Loading run" /></PageSection>;
   if (run.error || !run.data) return <PageSection><Alert variant="danger" title="Run not found">{(run.error as Error | null)?.message}</Alert></PageSection>;
@@ -52,7 +58,7 @@ export default function RunDetail() {
                 <CardTitle>
                   <span className="fx-row">
                     <Server size={14} aria-hidden />
-                    <Link to={`/hosts/${encodeURIComponent(h.host)}`} className="fx-mono">{h.host}</Link>
+                    <Link to={links.host({ ...scope, host: h.host })} className="fx-mono">{h.host}</Link>
                     <span className="fx-subtle fx-num">{h.summary.total} changes</span>
                     <OpBadges counts={h.summary.ops} />
                     {r.newHosts.includes(h.host) && <Label isCompact color="purple">new host</Label>}
@@ -60,7 +66,7 @@ export default function RunDetail() {
                 </CardTitle>
               </CardHeader>
               <CardExpandableContent>
-                <CardBody>{open.has(k) && <HostDiff host={h.host} kind={h.kind} sha={r.sha} />}</CardBody>
+                <CardBody>{open.has(k) && <HostDiff host={{ ...scope, host: h.host }} kind={h.kind} sha={r.sha} />}</CardBody>
               </CardExpandableContent>
             </Card>
           );
@@ -73,7 +79,8 @@ export default function RunDetail() {
     <>
       <PageSection>
         <Breadcrumb>
-          <BreadcrumbItem><Link to="/runs">Runs</Link></BreadcrumbItem>
+          <BreadcrumbItem><Link to={links.to('/runs')}>Runs</Link></BreadcrumbItem>
+          {crumbs}
           <BreadcrumbItem isActive>{runLabel(r.runId)}</BreadcrumbItem>
         </Breadcrumb>
         <Title headingLevel="h1" style={{ marginBlockStart: '.5rem' }}>{runLabel(r.runId)}</Title>

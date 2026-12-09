@@ -1,9 +1,11 @@
 import { summarize, type Change, type IndexStatus } from '@factotum/core';
 import { setImmediate as yieldTick } from 'node:timers/promises';
 import type { Config } from '../config.js';
-import { factFile, runFile, runIdFromMessage, type LogEntry } from '../git/log.js';
+import { parse as parseYaml } from 'yaml';
+import { factFile, metaFile, runFile, runIdFromMessage, type FactFileRef, type LogEntry } from '../git/log.js';
 import type { Repo } from '../git/repo.js';
 import { getMeta, resetDb, setMeta, tx, type DB } from './db.js';
+import { ScopeIds } from './scopes.js';
 import type { DocStore } from './docs.js';
 import { extractMetrics } from './metrics.js';
 
@@ -25,6 +27,7 @@ export class Indexer {
   private syncing: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
   private listeners = new Set<() => void>();
+  private scopes: ScopeIds;
   ready = false;
 
   constructor(
@@ -32,7 +35,9 @@ export class Indexer {
     private readonly db: DB,
     private readonly repo: Repo,
     private readonly docs: DocStore,
-  ) {}
+  ) {
+    this.scopes = new ScopeIds(db);
+  }
 
   onChange(fn: () => void): () => void {
     this.listeners.add(fn);
@@ -96,6 +101,7 @@ export class Indexer {
     } else {
       // First boot or history rewritten: rebuild from scratch.
       tx(this.db, () => resetDb(this.db));
+      this.scopes.clear();
       entries = await this.repo.log(head);
     }
 
@@ -109,9 +115,18 @@ export class Indexer {
     return true;
   }
 
-  /** Insert commits (oldest first), host revisions and run summaries. */
+  /**
+   * Insert commits (oldest first), host revisions and run summaries.
+   *
+   * Moves: a commit that deletes a fact/run file in one scope and adds the same
+   * host/kind (or run id) with the identical blob in another scope is a move, not
+   * drift. Existing rows are re-scoped, so history stays continuous across the
+   * flat → Organization/Inventory migration (and any later directory move).
+   */
   private async ingest(entries: LogEntry[]): Promise<void> {
-    const runBlobs: { seq: number; entry: LogEntry; blob: string; runId: string }[] = [];
+    const runBlobs: { seq: number; entry: LogEntry; blob: string; runId: string; scopeId: number }[] = [];
+    const runMoves: { from: number; to: number; runId: string }[] = [];
+    const metaBlobs = new Map<number, string>();
     const maxSeq = (this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS m FROM commits').get() as { m: number }).m;
 
     tx(this.db, () => {
@@ -119,32 +134,72 @@ export class Indexer {
         'INSERT OR IGNORE INTO commits(seq, sha, parent, ts, message, run_id) VALUES (?, ?, ?, ?, ?, ?)',
       );
       const insRev = this.db.prepare(
-        'INSERT OR REPLACE INTO host_revs(host, kind, seq, blob, prev_blob) VALUES (?, ?, ?, ?, ?)',
+        'INSERT OR REPLACE INTO host_revs(scope_id, host, kind, seq, blob, prev_blob) VALUES (?, ?, ?, ?, ?, ?)',
       );
+      const hasRows = this.db.prepare('SELECT 1 FROM host_revs WHERE scope_id = ? AND host = ? AND kind = ? LIMIT 1');
+      const moveStmts = [
+        this.db.prepare('UPDATE host_revs SET scope_id = ? WHERE scope_id = ? AND host = ? AND kind = ?'),
+        this.db.prepare('UPDATE changes SET scope_id = ? WHERE scope_id = ? AND host = ? AND kind = ?'),
+        this.db.prepare('UPDATE change_summary SET scope_id = ? WHERE scope_id = ? AND host = ? AND kind = ?'),
+      ];
+      const moveMetrics = this.db.prepare('UPDATE metrics SET scope_id = ? WHERE scope_id = ? AND host = ?');
+
       entries.forEach((e, i) => {
         const seq = maxSeq + i + 1;
         let runId = runIdFromMessage(e.message);
+        const facts: (FactFileRef & { scopeId: number; oldBlob: string | null; newBlob: string | null })[] = [];
+        const runs: { scopeId: number; runId: string; oldBlob: string | null; newBlob: string | null }[] = [];
         for (const c of e.changes) {
           const ff = factFile(c.path);
           if (ff) {
-            insRev.run(ff.host, ff.kind, seq, c.newBlob, c.oldBlob);
+            facts.push({ ...ff, scopeId: this.scopes.id(ff.org, ff.inventory), oldBlob: c.oldBlob, newBlob: c.newBlob });
             continue;
           }
-          const rid = runFile(c.path);
-          if (rid && c.newBlob) {
-            runId ??= rid;
-            runBlobs.push({ seq, entry: e, blob: c.newBlob, runId: rid });
+          const mf = metaFile(c.path);
+          if (mf) {
+            const id = this.scopes.id(mf.org, mf.inventory);
+            if (c.newBlob) metaBlobs.set(id, c.newBlob);
+            continue;
           }
+          const rf = runFile(c.path);
+          if (rf) runs.push({ scopeId: this.scopes.id(rf.org, rf.inventory), runId: rf.runId, oldBlob: c.oldBlob, newBlob: c.newBlob });
+        }
+
+        // Pair deletions with identical additions in another scope.
+        const moved = new Set<object>();
+        for (const d of facts) {
+          if (d.newBlob || !d.oldBlob) continue;
+          const a = facts.find(
+            (x) => !moved.has(x) && !x.oldBlob && x.newBlob === d.oldBlob && x.host === d.host && x.kind === d.kind && x.scopeId !== d.scopeId,
+          );
+          if (!a || hasRows.get(a.scopeId, a.host, a.kind)) continue;
+          for (const st of moveStmts) st.run(a.scopeId, d.scopeId, d.host, d.kind);
+          if (d.kind === 'dynamic') moveMetrics.run(a.scopeId, d.scopeId, d.host);
+          moved.add(a).add(d);
+        }
+        for (const f of facts) if (!moved.has(f)) insRev.run(f.scopeId, f.host, f.kind, seq, f.newBlob, f.oldBlob);
+
+        for (const d of runs) {
+          if (d.newBlob || !d.oldBlob) continue;
+          const a = runs.find((x) => !moved.has(x) && !x.oldBlob && x.newBlob === d.oldBlob && x.runId === d.runId && x.scopeId !== d.scopeId);
+          if (!a) continue;
+          runMoves.push({ from: d.scopeId, to: a.scopeId, runId: d.runId });
+          moved.add(a).add(d);
+        }
+        for (const r of runs) {
+          if (moved.has(r) || !r.newBlob) continue;
+          runId ??= r.runId;
+          runBlobs.push({ seq, entry: e, blob: r.newBlob, runId: r.runId, scopeId: r.scopeId });
         }
         insCommit.run(seq, e.sha, e.parent, e.ts, e.message, runId);
       });
     });
 
-    await this.repo.prefetch(runBlobs.map((r) => r.blob));
+    await this.repo.prefetch([...runBlobs.map((r) => r.blob), ...metaBlobs.values()]);
     const insRun = this.db.prepare(`
-      INSERT OR REPLACE INTO runs(run_id, seq, sha, ts, job_id, attempted, successful, failed, changed,
+      INSERT OR REPLACE INTO runs(scope_id, run_id, seq, sha, ts, job_id, attempted, successful, failed, changed,
         changed_hosts, failed_hosts, new_hosts, notes, message)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     for (const r of runBlobs) {
       const text = await this.repo.blobs.readText(r.blob);
       if (!text) continue;
@@ -153,6 +208,7 @@ export class Indexer {
         const h = j.hosts ?? {};
         const s = j.summary ?? {};
         insRun.run(
+          r.scopeId,
           j.run_id ?? r.runId,
           r.seq,
           r.entry.sha,
@@ -170,6 +226,19 @@ export class Indexer {
         );
       } catch {
         /* malformed run file: commit still indexed */
+      }
+    }
+    // Run rows are inserted after the commit transaction, so apply run moves afterwards (in order).
+    const moveRun = this.db.prepare('UPDATE OR IGNORE runs SET scope_id = ? WHERE scope_id = ? AND run_id = ?');
+    for (const m of runMoves) moveRun.run(m.to, m.from, m.runId);
+
+    for (const [scopeId, blob] of metaBlobs) {
+      const text = await this.repo.blobs.readText(blob);
+      if (!text) continue;
+      try {
+        this.scopes.applyMeta(scopeId, parseYaml(text));
+      } catch {
+        /* malformed meta: keep slug names */
       }
     }
   }
@@ -267,7 +336,8 @@ export class Indexer {
   }
 
   private async indexCommit(seq: number): Promise<void> {
-    const revs = this.db.prepare('SELECT host, kind, blob, prev_blob FROM host_revs WHERE seq = ?').all(seq) as {
+    const revs = this.db.prepare('SELECT scope_id, host, kind, blob, prev_blob FROM host_revs WHERE seq = ?').all(seq) as {
+      scope_id: number;
       host: string;
       kind: 'static' | 'dynamic';
       blob: string | null;
@@ -283,20 +353,23 @@ export class Indexer {
     }
 
     tx(this.db, () => {
-      const delC = this.db.prepare('DELETE FROM changes WHERE seq = ? AND host = ? AND kind = ?');
+      const delC = this.db.prepare('DELETE FROM changes WHERE seq = ? AND scope_id = ? AND host = ? AND kind = ?');
       const insC = this.db.prepare(
-        'INSERT INTO changes(seq, host, kind, path, category, op, old, new) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO changes(seq, scope_id, host, kind, path, category, op, old, new) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       );
       const insS = this.db.prepare(
-        `INSERT OR REPLACE INTO change_summary(seq, host, kind, status, total, adds, removes, modifies, categories)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO change_summary(seq, scope_id, host, kind, status, total, adds, removes, modifies, categories)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
-      const insM = this.db.prepare('INSERT OR REPLACE INTO metrics(seq, host, key, ts, value) VALUES (?, ?, ?, ?, ?)');
+      const insM = this.db.prepare(
+        'INSERT OR REPLACE INTO metrics(seq, scope_id, host, key, ts, value) VALUES (?, ?, ?, ?, ?, ?)',
+      );
       for (const r of results) {
-        delC.run(seq, r.host, r.kind);
+        delC.run(seq, r.scope_id, r.host, r.kind);
         for (const c of r.changes) {
           insC.run(
             seq,
+            r.scope_id,
             r.host,
             r.kind,
             c.path,
@@ -308,8 +381,8 @@ export class Indexer {
         }
         const s = summarize(r.changes);
         const status = !r.prev_blob ? 'new' : !r.blob ? 'removed' : 'changed';
-        insS.run(seq, r.host, r.kind, status, s.total, s.ops.add, s.ops.remove, s.ops.modify, JSON.stringify(s.categories));
-        if (r.metrics) for (const [k, v] of Object.entries(r.metrics)) insM.run(seq, r.host, k, ts, v);
+        insS.run(seq, r.scope_id, r.host, r.kind, status, s.total, s.ops.add, s.ops.remove, s.ops.modify, JSON.stringify(s.categories));
+        if (r.metrics) for (const [k, v] of Object.entries(r.metrics)) insM.run(seq, r.scope_id, r.host, k, ts, v);
       }
       this.db.prepare('UPDATE commits SET indexed = 1 WHERE seq = ?').run(seq);
     });

@@ -1,4 +1,4 @@
-import type { FactKind } from '@factotum/core';
+import { sameHost, type FactKind, type HostRef } from '@factotum/core';
 import {
   Alert,
   Breadcrumb,
@@ -38,11 +38,15 @@ import { RevChip } from '../components/RevChip';
 import { RevisionPicker } from '../components/RevisionPicker';
 import { duration, fullDateTime, pct, relTime, shortDateTime, shortSha } from '../lib/format';
 import { RunRef } from '../components/RunRef';
+import { useScopeCrumbs } from '../components/ScopeCrumbs';
+import { useLinks } from '../lib/scope';
 
 type TabKey = 'changes' | 'facts' | 'history' | 'metrics';
 
 export default function HostDetail() {
-  const { host = '' } = useParams();
+  const params = useParams();
+  const host: HostRef = { org: params.org ?? '', inventory: params.inventory ?? '', host: params.host ?? '' };
+  const links = useLinks();
   const [sp, setSp] = useSearchParams();
   const tab = (sp.get('tab') as TabKey) ?? 'changes';
   const kind = (sp.get('kind') as FactKind) ?? 'static';
@@ -60,18 +64,21 @@ export default function HostDetail() {
       { replace: true },
     );
 
-  const hosts = useHosts();
-  const summary = hosts.data?.find((h) => h.host === host);
+  // Summary for this exact host (the same name can exist in several inventories).
+  const hosts = useHosts({ org: host.org, inventory: host.inventory });
+  const summary = hosts.data?.find((h) => sameHost(h, host));
+  const crumbs = useScopeCrumbs(host, '/hosts');
 
   return (
     <>
       <PageSection>
         <Breadcrumb>
-          <BreadcrumbItem><Link to="/hosts">Hosts</Link></BreadcrumbItem>
-          <BreadcrumbItem isActive>{host}</BreadcrumbItem>
+          <BreadcrumbItem><Link to={links.to('/hosts')}>Hosts</Link></BreadcrumbItem>
+          {crumbs}
+          <BreadcrumbItem isActive>{host.host}</BreadcrumbItem>
         </Breadcrumb>
         <Title headingLevel="h1" className="fx-icon-inline" style={{ marginBlockStart: '.5rem', display: 'flex' }}>
-          <Server size={24} aria-hidden /> <span className="fx-mono">{host}</span>
+          <Server size={24} aria-hidden /> <span className="fx-mono">{host.host}</span>
           {summary?.failed && <Label color="red">Collection failed</Label>}
         </Title>
         {summary && (
@@ -154,10 +161,11 @@ export default function HostDetail() {
   );
 }
 
-function ChangesTab({ host, kind, at, compare }: { host: string; kind: FactKind; at: string; compare: string }) {
+function ChangesTab({ host, kind, at, compare }: { host: HostRef; kind: FactKind; at: string; compare: string }) {
   // The diff endpoint takes explicit from/to; resolve symbolic compare choices.
   const from = compare === 'prev' ? undefined : compare === 'none' ? at : compare === 'lastchange' ? undefined : compare;
   const lastChange = compare === 'lastchange';
+  const links = useLinks();
   const hist = useHostHistory(host, kind, true);
   const lastRev = hist.data?.pages[0]?.revisions[0];
   const diffTo = lastChange ? lastRev?.sha ?? at : at;
@@ -166,7 +174,7 @@ function ChangesTab({ host, kind, at, compare }: { host: string; kind: FactKind;
   if (diff.error) return <Alert isInline variant="danger" title="Could not load diff">{(diff.error as Error).message}</Alert>;
   if (!diff.data) return null;
   const d = diff.data;
-  const hrefFor = (p: string) => `/hosts/${encodeURIComponent(host)}?tab=facts&kind=${kind}&at=${d.to}&compare=${d.from ?? 'none'}&changed=1&path=${encodeURIComponent(p)}`;
+  const hrefFor = (p: string) => links.host(host, { tab: 'facts', kind, at: d.to, compare: d.from ?? 'none', changed: '1', path: p });
   return (
     <div style={{ marginBlockStart: '1rem' }} className={diff.isPlaceholderData ? 'fx-refetching' : undefined}>
       <p className="fx-row" style={{ marginBlockEnd: '1rem' }}>
@@ -180,20 +188,20 @@ function ChangesTab({ host, kind, at, compare }: { host: string; kind: FactKind;
   );
 }
 
-function HistoryTab({ host, kind, onPick }: { host: string; kind: FactKind; onPick: (sha: string) => void }) {
+function HistoryTab({ host, kind, onPick }: { host: HostRef; kind: FactKind; onPick: (sha: string) => void }) {
   const hist = useHostHistory(host, kind, false);
   if (hist.isLoading) return <Spinner aria-label="Loading history" />;
   const revs = hist.data?.pages.flatMap((p) => p.revisions) ?? [];
   return (
     <div style={{ marginBlockStart: '1rem' }}>
-      <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: '.5rem' }} aria-label={`${kind} revisions for ${host}`}>
+      <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: '.5rem' }} aria-label={`${kind} revisions for ${host.host}`}>
         {revs.map((r) => (
           <li key={r.sha + r.kind}>
             <Card isCompact isClickable isSelectable={false}>
               <CardHeader selectableActions={{ onClickAction: () => onPick(r.sha), selectableActionAriaLabel: `Open changes at ${shortSha(r.sha)}` }}>
                 <div className="fx-row">
                   <span title={fullDateTime(r.ts)} style={{ fontWeight: 600 }}>{shortDateTime(r.ts)}</span>
-                  <RunRef runId={r.runId} showDate={false} />
+                  <RunRef runId={r.runId} scope={host} showDate={false} />
                   <span className="fx-icon-inline fx-mono fx-subtle" title={r.sha}><GitCommitHorizontal size={14} aria-hidden />{shortSha(r.sha)}</span>
                   {r.summary ? (
                     r.summary.total === 0 ? (
@@ -228,7 +236,7 @@ const METRICS: { key: string; label: string; format: (v: number) => string; doma
   { key: 'uptime_seconds', label: 'Uptime', format: (v) => duration(v) },
 ];
 
-function MetricsTab({ host }: { host: string }) {
+function MetricsTab({ host }: { host: HostRef }) {
   const m = useMetrics(host, METRICS.map((x) => x.key));
   if (m.isLoading) return <Spinner aria-label="Loading metrics" />;
   return (

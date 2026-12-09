@@ -1,10 +1,12 @@
-import type { Overview } from '@factotum/core';
+import { hostKey, type Overview } from '@factotum/core';
 import { Button, Tooltip } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { TriangleAlert } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { dayLabel, fullDateTime, num, runSummary } from '../lib/format';
+import { useLinks } from '../lib/scope';
+import { HostName, useHostText } from './HostName';
 
 /** Log-ish magnitude buckets → sequential teal ramp step 1..5. */
 export function level(n: number): number {
@@ -33,14 +35,16 @@ function describe(c: Cell): string {
  */
 export function DriftHeatmap({ heatmap }: { heatmap: Overview['heatmap'] }) {
   const nav = useNavigate();
+  const links = useLinks();
+  const hostText = useHostText();
   const [tip, setTip] = useState<Cell | null>(null);
   const tipRef = useRef<HTMLButtonElement | null>(null);
   const [asTable, setAsTable] = useState(false);
   const { shas, hosts, cells } = heatmap;
-  const byKey = new Map(cells.map((c) => [`${c.host}@${c.sha}`, c]));
+  const byKey = new Map(cells.map((c) => [`${hostKey(c)}@${c.sha}`, c]));
   if (!shas.length) return <p className="fx-subtle">No runs yet.</p>;
 
-  const open = (c: Cell) => nav(`/hosts/${encodeURIComponent(c.host)}?tab=changes&at=${c.sha}`, { viewTransition: true });
+  const open = (c: Cell) => nav(links.host(c, { tab: 'changes', at: c.sha }), { viewTransition: true });
   const show = (e: React.SyntheticEvent<HTMLButtonElement>, cell: Cell) => {
     tipRef.current = e.currentTarget;
     setTip(cell);
@@ -79,10 +83,10 @@ export function DriftHeatmap({ heatmap }: { heatmap: Overview['heatmap'] }) {
           </Thead>
           <Tbody>
             {hosts.map((h) => (
-              <Tr key={h}>
-                <Td dataLabel="Host">{h}</Td>
+              <Tr key={hostKey(h)}>
+                <Td dataLabel="Host"><HostName host={h} /></Td>
                 {shas.map((s) => {
-                  const c = byKey.get(`${h}@${s.sha}`)!;
+                  const c = byKey.get(`${hostKey(h)}@${s.sha}`)!;
                   return (
                     <Td key={s.sha} className="fx-num" dataLabel={runSummary(s.runId, s.ts)}>
                       {c.status === 'new' ? 'new' : c.changes === -1 ? '?' : c.changes}
@@ -103,10 +107,10 @@ export function DriftHeatmap({ heatmap }: { heatmap: Overview['heatmap'] }) {
             style={{ gridTemplateColumns: `minmax(6rem, max-content) repeat(${shas.length}, minmax(14px, 40px))` }}
           >
             {hosts.map((h) => (
-              <div key={h} role="row" style={{ display: 'contents' }}>
-                <div className="fx-heat-host" role="rowheader" title={h}>{h}</div>
+              <div key={hostKey(h)} role="row" style={{ display: 'contents' }}>
+                <div className="fx-heat-host" role="rowheader" title={hostText(h)}><HostName host={h} /></div>
                 {shas.map((s) => {
-                  const c = byKey.get(`${h}@${s.sha}`)!;
+                  const c = byKey.get(`${hostKey(h)}@${s.sha}`)!;
                   const status =
                     c.status === 'new' ? 'new' : c.changes === -1 ? 'unknown' : c.changes === 0 && c.status ? 'zero' : undefined;
                   return (
@@ -117,7 +121,7 @@ export function DriftHeatmap({ heatmap }: { heatmap: Overview['heatmap'] }) {
                       className="fx-heat-cell"
                       data-level={status ? undefined : level(c.changes)}
                       data-status={status}
-                      aria-label={`${h}, ${runSummary(s.runId, s.ts)}: ${describe(c)}${c.failed ? ', collection failed' : ''}`}
+                      aria-label={`${hostText(h)}, ${runSummary(s.runId, s.ts)}: ${describe(c)}${c.failed ? ', collection failed' : ''}`}
                       onPointerEnter={(e) => show(e, c)}
                       onFocus={(e) => show(e, c)}
                       onBlur={() => setTip(null)}
@@ -145,7 +149,7 @@ export function DriftHeatmap({ heatmap }: { heatmap: Overview['heatmap'] }) {
               tip && (
                 <div>
                   <strong>{describe(tip)}</strong>
-                  <div>{tip.host}</div>
+                  <div>{hostText(tip)}</div>
                   <div>{runSummary(tip.runId, shas.find((s) => s.sha === tip.sha)?.ts)}</div>
                   {tip.failed && <div>Collection failed</div>}
                 </div>

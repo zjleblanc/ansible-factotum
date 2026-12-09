@@ -15,6 +15,8 @@ import {
 } from '@patternfly/react-core';
 import { Clock, Database, GitCompareArrows, Server, ShieldAlert, TriangleAlert } from 'lucide-react';
 import { useNavigate } from 'react-router';
+import { ScopeLabel } from '../components/HostName';
+import { useLinks, useScope } from '../lib/scope';
 import { useOverview } from '../api/hooks';
 import { BarList, ColumnChart } from '../components/charts';
 import { DriftHeatmap } from '../components/DriftHeatmap';
@@ -60,8 +62,10 @@ function Kpis({ o }: { o: Overview }) {
 }
 
 export default function Dashboard() {
-  const { data: o, isLoading, error, isPlaceholderData } = useOverview();
+  const scope = useScope();
+  const { data: o, isLoading, error, isPlaceholderData } = useOverview(scope);
   const nav = useNavigate();
+  const links = useLinks();
 
   if (isLoading) return <PageSection><Spinner aria-label="Loading overview" /></PageSection>;
   if (error) return <PageSection><Alert variant="danger" title="Could not load overview">{(error as Error).message}</Alert></PageSection>;
@@ -76,8 +80,12 @@ export default function Dashboard() {
   }
 
   const runs = o.recentRuns.toReversed();
-  const notes = o.lastRun ? Object.entries(o.lastRun.notes) : [];
-  const failed = o.lastRun ? Object.entries(o.lastRun.failedHosts) : [];
+  // Each inventory runs on its own schedule: take the latest run of every inventory in view.
+  const latestRuns = o.recentRuns.filter(
+    (r, i, all) => all.findIndex((x) => x.org === r.org && x.inventory === r.inventory) === i,
+  );
+  const notes = latestRuns.flatMap((r) => Object.entries(r.notes).map(([host, msgs]) => ({ run: r, host, msgs })));
+  const failed = latestRuns.flatMap((r) => Object.entries(r.failedHosts).map(([host, why]) => ({ run: r, host, why })));
 
   return (
     <>
@@ -134,11 +142,11 @@ export default function Dashboard() {
                   valueLabel="Hosts changed"
                   ariaLabel="Hosts changed per run"
                   data={runs.map((r) => ({
-                    key: r.runId,
+                    key: `${r.org}/${r.inventory}/${r.runId}`,
                     label: runSummary(r.runId, r.ts),
                     value: r.changed,
                     flag: r.failed > 0,
-                    onClick: () => nav(`/runs/${encodeURIComponent(r.runId)}`, { viewTransition: true }),
+                    onClick: () => nav(links.run(r, r.runId), { viewTransition: true }),
                     tip: `${r.changed} hosts changed\n${runSummary(r.runId, r.ts)}\n${r.successful}/${r.attempted} collected${r.failed ? ` · ${r.failed} failed` : ''}`,
                   }))}
                 />
@@ -158,10 +166,10 @@ export default function Dashboard() {
                     {o.topPaths.slice(0, 8).map((p) => (
                       <ListItem key={p.path}>
                         <a
-                          href={`/facts?path=${encodeURIComponent(p.path)}`}
+                          href={links.to(`/facts?path=${encodeURIComponent(p.path)}`)}
                           onClick={(e) => {
                             e.preventDefault();
-                            nav(`/facts?path=${encodeURIComponent(p.path)}`, { viewTransition: true });
+                            nav(links.to(`/facts?path=${encodeURIComponent(p.path)}`), { viewTransition: true });
                           }}
                           className="fx-mono"
                           style={{ overflowWrap: 'anywhere', fontSize: 'var(--pf-t--global--font--size--sm)' }}
@@ -186,13 +194,26 @@ export default function Dashboard() {
                   <CardTitle><Title headingLevel="h2" size="lg">Latest run notes</Title></CardTitle>
                 </CardHeader>
                 <CardBody>
-                  {failed.map(([host, why]) => (
-                    <Alert key={host} isInline isPlain variant="danger" title={`${host}: collection failed`}>
+                  {failed.map(({ run, host, why }) => (
+                    <Alert
+                      key={`${run.org}/${run.inventory}/${host}`}
+                      isInline
+                      isPlain
+                      variant="danger"
+                      title={<span className="fx-host-name">{host}: collection failed <ScopeLabel org={run.org} inventory={run.inventory} /></span>}
+                    >
                       <code>{typeof why === 'string' ? why : JSON.stringify(why)}</code>
                     </Alert>
                   ))}
-                  {notes.map(([host, msgs]) => (
-                    <Alert key={host} isInline isPlain variant="warning" customIcon={<TriangleAlert size={16} />} title={host}>
+                  {notes.map(({ run, host, msgs }) => (
+                    <Alert
+                      key={`${run.org}/${run.inventory}/${host}`}
+                      isInline
+                      isPlain
+                      variant="warning"
+                      customIcon={<TriangleAlert size={16} />}
+                      title={<span className="fx-host-name">{host} <ScopeLabel org={run.org} inventory={run.inventory} /></span>}
+                    >
                       {msgs.map((m, i) => <div key={i} className="fx-mono" style={{ fontSize: 'var(--pf-t--global--font--size--sm)' }}>{m}</div>)}
                     </Alert>
                   ))}

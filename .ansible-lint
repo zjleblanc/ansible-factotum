@@ -1,0 +1,10 @@
+---
+# Lints the reference collector (collector/). The rest of the repo is not Ansible content.
+profile: moderate
+
+exclude_paths:
+  - node_modules/
+  - apps/
+  - packages/
+  - deploy/
+  - data/

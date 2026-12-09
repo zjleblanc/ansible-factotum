@@ -19,16 +19,17 @@ import { useDeferredValue, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { useHosts } from '../api/hooks';
 import { HostTable } from '../components/HostTable';
+import { useScope } from '../lib/scope';
 
 /** Fields matched by the host filter (all terms must match, case-insensitive). */
 const haystack = (h: HostSummary) =>
-  [h.host, h.os, h.kernel, h.arch, h.virtualization, h.failed ? 'failed' : '', h.latestStaticChanges ? 'drifted' : '']
+  [h.host, h.inventory, h.org, h.os, h.kernel, h.arch, h.virtualization, h.failed ? 'failed' : '', h.latestStaticChanges ? 'drifted' : '']
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
 
 export default function Hosts() {
-  const hosts = useHosts();
+  const hosts = useHosts(useScope());
   const [sp, setSp] = useSearchParams();
   const q = sp.get('q') ?? '';
   const dq = useDeferredValue(q);

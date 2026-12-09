@@ -3,6 +3,8 @@ import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { CircleAlert, GitCommitHorizontal, History } from 'lucide-react';
 import { Link } from 'react-router';
 import { useRuns } from '../api/hooks';
+import { ScopeLabel } from '../components/HostName';
+import { useLinks, useScope, useShowScope } from '../lib/scope';
 import { fullDateTime, relTime, shortDateTime, shortSha } from '../lib/format';
 import { RunRef } from '../components/RunRef';
 
@@ -11,7 +13,10 @@ import { RunRef } from '../components/RunRef';
  * history loads only as the administrator scrolls back.
  */
 export default function Runs() {
-  const runs = useRuns();
+  const scope = useScope();
+  const runs = useRuns(scope);
+  const links = useLinks();
+  const showScope = useShowScope();
   const rows = runs.data?.pages.flatMap((p) => p.runs) ?? [];
   return (
     <>
@@ -31,6 +36,7 @@ export default function Runs() {
                 <Thead>
                   <Tr>
                     <Th>Run</Th>
+                    {showScope && <Th>Inventory</Th>}
                     <Th>When</Th>
                     <Th>Commit</Th>
                     <Th>Collected</Th>
@@ -40,10 +46,15 @@ export default function Runs() {
                 </Thead>
                 <Tbody>
                   {rows.map((r) => (
-                    <Tr key={r.runId}>
+                    <Tr key={`${r.org}/${r.inventory}/${r.runId}`}>
                       <Td dataLabel="Run">
-                        <RunRef runId={r.runId} ts={r.ts} link showDate={false} />
+                        <RunRef runId={r.runId} ts={r.ts} scope={r} showDate={false} />
                       </Td>
+                      {showScope && (
+                        <Td dataLabel="Inventory">
+                          <ScopeLabel org={r.org} inventory={r.inventory} force />
+                        </Td>
+                      )}
                       <Td dataLabel="When">
                         <span title={fullDateTime(r.ts)}>{shortDateTime(r.ts)}</span>
                         <div className="fx-subtle" style={{ fontSize: 'var(--pf-t--global--font--size--xs)' }}>{relTime(r.ts)}</div>
@@ -52,7 +63,17 @@ export default function Runs() {
                       <Td dataLabel="Collected" className="fx-num">{r.successful}/{r.attempted}</Td>
                       <Td dataLabel="Changed hosts">
                         <span className="fx-row">
-                          {r.changedHosts.length ? r.changedHosts.map((h) => <Label key={h} isCompact>{h}</Label>) : <span className="fx-subtle">none</span>}
+                          {r.changedHosts.length ? (
+                            r.changedHosts.map((h) => (
+                              <Label key={h} isCompact render={({ className, content, componentRef }) => (
+                                <Link to={links.host({ org: r.org, inventory: r.inventory, host: h })} className={className} ref={componentRef}>{content}</Link>
+                              )}>
+                                {h}
+                              </Label>
+                            ))
+                          ) : (
+                            <span className="fx-subtle">none</span>
+                          )}
                         </span>
                       </Td>
                       <Td dataLabel="Status">

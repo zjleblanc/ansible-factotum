@@ -1,0 +1,430 @@
+# Gathers every available fact (setup 'all' subsets, packages, services) from hosts in
+# group 'factotum' and commits two normalized YAML documents per host to the fact store repo,
+# scoped by AAP Organization -> Inventory (directory names are snake_cased real names):
+#   facts/<org>/<inventory>/_meta.yml                  - real Organization/Inventory names and AAP ids
+#   facts/<org>/<inventory>/<inventory_hostname>.static.yml   - configuration-like facts; git diffs == true drift
+#   facts/<org>/<inventory>/<inventory_hostname>.dynamic.yml  - volatile facts (uptime, free space, ...)
+#   runs/<org>/<inventory>/<timestamp>[-job<id>].json  - run log: attempted / successful / failed /
+#     drifted hosts, plus per-host notes when package or service facts could not be collected
+---
+- name: Collect facts into factotum store
+  hosts: "{{ ansible_limit | default('factotum') }}"
+  gather_facts: false
+  become: "{{ factotum_become }}"
+
+  vars:
+    factotum_become: true
+    factotum_repo_url: git@github.com:zjleblanc/ansible-factotum-store.git
+    factotum_repo_branch: main
+    # Injected by the factotum Git credential (extra_vars / env).
+    factotum_git_user_name: "{{ git_user_name | default(lookup('ansible.builtin.env', 'GIT_AUTHOR_NAME'), true) }}"
+    factotum_git_user_email: "{{ git_user_email | default(lookup('ansible.builtin.env', 'GIT_AUTHOR_EMAIL'), true) }}"
+    factotum_git_ssh_key_file: "{{ lookup('ansible.builtin.env', 'GIT_SSH_PRIVATE_KEY_FILE') }}"
+    # Pinned host key (https://api.github.com/meta) - no trust-on-first-use.
+    factotum_git_known_hosts:
+      - github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+    factotum_git_sign: true
+    # Signing key must not be passphrase protected.
+    factotum_gpg_key_file: "{{ lookup('ansible.builtin.env', 'GPG_PRIVATE_KEY_FILE') }}"
+    factotum_schema_version: 1
+
+    # Scope: AAP Organization -> Inventory. AAP injects the inventory (awx_inventory_*) but not the
+    # organization, so set factotum_organization (and optionally factotum_organization_id) as an
+    # extra var on the job template. CLI runs set both factotum_organization and factotum_inventory.
+    factotum_organization: ""
+    factotum_organization_id: ""
+    factotum_inventory: "{{ awx_inventory_name | default(tower_inventory_name) | default('') }}"
+    factotum_inventory_id: "{{ awx_inventory_id | default(tower_inventory_id) | default('') }}"
+
+    # Facts that change on every run without representing drift (dotted paths, globs allowed).
+    # Matches go to <host>.dynamic.yml; everything else lands in <host>.static.yml.
+    factotum_dynamic_facts:
+      - date_time
+      - uptime_seconds
+      - loadavg
+      - memfree_mb
+      - swapfree_mb
+      - memory_mb.nocache
+      - memory_mb.real.free
+      - memory_mb.real.used
+      - memory_mb.swap.free
+      - memory_mb.swap.used
+      - memory_mb.swap.cached
+      - mounts.*.size_available
+      - mounts.*.block_available
+      - mounts.*.block_used
+      - mounts.*.inode_available
+      - mounts.*.inode_used
+      - lvm.vgs.*.free_g
+      - lvm.pvs.*.free_g
+      - env.SSH_CLIENT
+      - env.SSH_CONNECTION
+      - env.SSH_TTY
+      - env.SUDO_COMMAND
+      - env.XDG_SESSION_ID
+      - env.OLDPWD
+      - env.PWD
+      - facter_*uptime*
+      - facter_load_averages
+      - facter_memory*
+      - facter_timestamp
+      - ohai_uptime*
+      - ohai_idletime*
+      - ohai_memory
+      - ohai_load
+    factotum_identity_keys:
+      - mount
+      - device
+      - name
+    factotum_sort_lists:
+      - interfaces
+      - all_ipv4_addresses
+      - all_ipv6_addresses
+      - virtualization_tech_*
+      - devices.*.links.*
+      - devices.*.holders
+      - device_links.*.*
+
+    factotum_static:
+      schema_version: "{{ factotum_schema_version }}"
+      inventory_hostname: "{{ inventory_hostname }}"
+      facts: "{{ ansible_facts | factotum_normalize(exclude=factotum_dynamic_facts + ['packages', 'services'], sort_lists=factotum_sort_lists) }}"
+      packages: "{{ (_pkg_result.ansible_facts is defined) | ternary(ansible_facts.packages | default({}), {}) | factotum_normalize }}"
+      services: "{{ (_svc_result.ansible_facts is defined) | ternary(ansible_facts.services | default({}), {}) | factotum_normalize }}"
+    factotum_dynamic:
+      schema_version: "{{ factotum_schema_version }}"
+      inventory_hostname: "{{ inventory_hostname }}"
+      run_id: "{{ factotum_run_id }}"
+      collected_at: "{{ factotum_run_ts }}"
+      collection_errors: "{{ factotum_notes | default([]) }}"
+      facts: >-
+        {{ ansible_facts | factotum_select(include=factotum_dynamic_facts, identity_keys=factotum_identity_keys)
+           | factotum_normalize(sort_lists=factotum_sort_lists) }}
+    # Written to facts/<org>/<inventory>/_meta.yml. Ids fall back to what the store already records.
+    factotum_scope_meta:
+      schema_version: "{{ factotum_schema_version }}"
+      organization:
+        name: "{{ factotum_organization }}"
+        slug: "{{ factotum_scope.org_slug }}"
+        id: "{{ (factotum_organization_id | string | length > 0) | ternary(factotum_organization_id, factotum_scope.meta.organization.id | default(None)) }}"
+      inventory:
+        name: "{{ factotum_inventory }}"
+        slug: "{{ factotum_scope.inventory_slug }}"
+        id: "{{ (factotum_inventory_id | string | length > 0) | ternary(factotum_inventory_id, factotum_scope.meta.inventory.id | default(None)) }}"
+    # A missing register (skipped or not yet run) is treated as "not collected".
+    _pkg_result: "{{ r_packages | default({'skipped': true}) }}"
+    _svc_result: "{{ r_services | default({'skipped': true}) }}"
+
+  tasks:
+    - name: Verify organization and inventory are known
+      run_once: true
+      any_errors_fatal: true
+      ansible.builtin.assert:
+        that:
+          - factotum_organization | string | trim | length > 0
+          - factotum_inventory | string | trim | length > 0
+        fail_msg: >-
+          factotum stores facts by Organization/Inventory. Set factotum_organization as an extra var on the
+          job template (AAP does not inject it); factotum_inventory defaults to awx_inventory_name and must be
+          set for CLI runs. Got organization={{ factotum_organization | string | to_json }},
+          inventory={{ factotum_inventory | string | to_json }}.
+        quiet: true
+
+    # Hosts never fail the play: failures are recorded so the run log is always written.
+    - name: Gather all facts
+      ansible.builtin.setup:
+        gather_subset:
+          - all
+      register: r_setup
+      ignore_errors: true
+      ignore_unreachable: true
+
+    - name: Record collection status
+      ansible.builtin.set_fact:
+        factotum_ok: "{{ r_setup is not failed and not (r_setup.unreachable | default(false)) }}"
+        factotum_failure: >-
+          {{ '' if (r_setup is not failed and not (r_setup.unreachable | default(false)))
+             else ((r_setup.unreachable | default(false)) | ternary('unreachable: ', 'failed: ')) ~ (r_setup.msg | default('unknown error')) }}
+
+    # Module failures stay on the host as notes. failed_when keeps the play green;
+    # ignore_unreachable covers a drop after setup already succeeded.
+    - name: Gather package facts
+      when:
+        - factotum_ok
+        - ansible_facts.os_family != 'Windows'
+      ansible.builtin.package_facts:
+        manager: auto
+      register: r_packages
+      failed_when: false
+      ignore_unreachable: true
+
+    - name: Gather service facts
+      when:
+        - factotum_ok
+        - ansible_facts.os_family != 'Windows'
+      ansible.builtin.service_facts:
+      register: r_services
+      failed_when: false
+      ignore_unreachable: true
+
+    - name: Note package or service collection problems
+      ansible.builtin.set_fact:
+        factotum_notes: "{{ _pkg_notes + _svc_notes }}"
+      vars:
+        _pkg_missed: >-
+          {{ not (_pkg_result.skipped | default(false))
+             and (_pkg_result.unreachable | default(false) or _pkg_result.ansible_facts is not defined) }}
+        _svc_missed: >-
+          {{ not (_svc_result.skipped | default(false))
+             and (_svc_result.unreachable | default(false) or _svc_result.ansible_facts is not defined) }}
+        _pkg_notes: "{{ ['packages: ' ~ (_pkg_result.msg | default('unknown error'))] if (_pkg_missed | bool) else [] }}"
+        _svc_notes: "{{ ['services: ' ~ (_svc_result.msg | default('unknown error'))] if (_svc_missed | bool) else [] }}"
+
+    - name: Set run metadata
+      run_once: true
+      ansible.builtin.set_fact:
+        factotum_run_ts: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+        factotum_run_id: "{{ now(utc=true, fmt='%Y%m%dT%H%M%SZ') }}{{ ('-job' ~ factotum_job_id) if factotum_job_id else '' }}"
+      vars:
+        factotum_job_id: "{{ tower_job_id | default(awx_job_id) | default('') }}"
+
+    - name: Publish to fact store
+      become: false
+      run_once: true
+      delegate_to: localhost
+      block:
+        - name: Verify signing key is available
+          when: factotum_git_sign | bool
+          ansible.builtin.assert:
+            that: factotum_gpg_key_file | length > 0
+            fail_msg: >-
+              factotum_git_sign is enabled but no GPG key was provided - attach the factotum Git
+              credential (GPG_PRIVATE_KEY_FILE) or set factotum_git_sign=false.
+            quiet: true
+
+        - name: Create working directory
+          ansible.builtin.tempfile:
+            state: directory
+            suffix: factotum
+          register: r_workdir
+
+        - name: Resolve optional git SSH key
+          ansible.builtin.stat:
+            path: "{{ factotum_git_ssh_key_file | default('/dev/null', true) }}"
+          register: r_git_ssh_key
+          failed_when: false
+          changed_when: false
+
+        - name: Publish with isolated git/gpg environment
+          vars:
+            # Injector always sets GIT_SSH_PRIVATE_KEY_FILE; only use it when the file has content.
+            _factotum_git_ssh_identity: >-
+              {{ factotum_git_ssh_key_file
+                 if (factotum_git_ssh_key_file | length > 0
+                     and (r_git_ssh_key.stat.exists | default(false))
+                     and (r_git_ssh_key.stat.size | default(0)) | int > 0)
+                 else '' }}
+          environment:
+            GNUPGHOME: "{{ r_workdir.path }}/gnupg"
+            GIT_SSH_COMMAND: >-
+              ssh -o UserKnownHostsFile={{ (r_workdir.path ~ '/known_hosts') | quote }} -o StrictHostKeyChecking=yes
+              {{ ('-o IdentitiesOnly=yes -i ' ~ (_factotum_git_ssh_identity | quote)) if _factotum_git_ssh_identity else '' }}
+          block:
+            - name: Write pinned known_hosts
+              ansible.builtin.copy:
+                content: "{{ factotum_git_known_hosts | join('\n') }}\n"
+                dest: "{{ r_workdir.path }}/known_hosts"
+                mode: "0600"
+
+            - name: Clone fact store
+              ansible.builtin.git:
+                repo: "{{ factotum_repo_url }}"
+                dest: "{{ r_workdir.path }}/repo"
+                version: "{{ factotum_repo_branch }}"
+
+            - name: Find existing scope metadata
+              ansible.builtin.find:
+                paths: "{{ r_workdir.path }}/repo/facts"
+                patterns: _meta.yml
+                recurse: true
+                depth: 3
+              register: r_scope_metas
+
+            # An inventory already in the store (matched by AAP inventory id) keeps its directory even
+            # if renamed; otherwise the directory is <slug(organization)>/<slug(inventory)>.
+            - name: Resolve store scope directory
+              ansible.builtin.set_fact:
+                factotum_scope: "{{ _metas | factotum_resolve_scope(factotum_organization, factotum_inventory, factotum_inventory_id) }}"
+              vars:
+                _metas: >-
+                  {{ r_scope_metas.files | map(attribute='path')
+                     | factotum_read_metas(r_workdir.path ~ '/repo/facts') }}
+
+            - name: Configure signing
+              when: factotum_git_sign | bool
+              block:
+                - name: Create isolated GNUPGHOME
+                  ansible.builtin.file:
+                    path: "{{ r_workdir.path }}/gnupg"
+                    state: directory
+                    mode: "0700"
+
+                - name: Import GPG signing key
+                  ansible.builtin.command:
+                    argv: [gpg, --batch, --import, "{{ factotum_gpg_key_file }}"]
+                  changed_when: true
+
+                - name: Look up signing key fingerprint
+                  ansible.builtin.command:
+                    argv: [gpg, --batch, --with-colons, --list-secret-keys]
+                  register: r_gpg_keys
+                  changed_when: false
+
+            # Repo-local config (not -c flags) so the rebase before push re-signs the commit.
+            - name: Configure repository  # noqa: command-instead-of-module
+              loop: >-
+                {{ [['user.name', factotum_git_user_name], ['user.email', factotum_git_user_email],
+                    ['commit.gpgsign', (factotum_git_sign | bool) | ternary('true', 'false')]]
+                   + ((factotum_git_sign | bool) | ternary([['user.signingkey', _gpg_fpr]], [])) }}
+              loop_control:
+                label: "{{ item[0] }}"
+              vars:
+                _gpg_fpr: >-
+                  {{ r_gpg_keys.stdout_lines | default([]) | select('match', '^fpr:') | first | default('')
+                     | split(':') | select | last | default('') }}
+              ansible.builtin.command:
+                argv: [git, config, --local, "{{ item[0] }}", "{{ item[1] }}"]
+                chdir: "{{ r_workdir.path }}/repo"
+              changed_when: true
+
+            - name: Ensure scope directories exist
+              loop: [facts, runs]
+              ansible.builtin.file:
+                path: "{{ r_workdir.path }}/repo/{{ item }}/{{ factotum_scope.dir }}"
+                state: directory
+                mode: "0755"
+
+            # Maps the snake_cased directories back to the real AAP names (and ids, when known).
+            # Rewritten every run, so it only changes in git when a name or id changes.
+            - name: Write scope metadata
+              ansible.builtin.copy:
+                content: "---\n{{ factotum_scope_meta | to_nice_yaml(indent=2, sort_keys=True, width=4096) }}"
+                dest: "{{ r_workdir.path }}/repo/facts/{{ factotum_scope.dir }}/_meta.yml"
+                mode: "0644"
+
+            - name: Write host facts
+              run_once: false
+              when: factotum_ok
+              loop: [static, dynamic]
+              ansible.builtin.copy:
+                content: "---\n{{ lookup('ansible.builtin.vars', 'factotum_' ~ item) | to_nice_yaml(indent=2, sort_keys=True, width=4096) }}"
+                dest: "{{ r_workdir.path }}/repo/facts/{{ factotum_scope.dir }}/{{ inventory_hostname }}.{{ item }}.yml"
+                mode: "0644"
+
+            # Only static files count as drift; dynamic files change on every run by design.
+            - name: Detect drift  # noqa: command-instead-of-module
+              ansible.builtin.command:
+                cmd: git status --porcelain --untracked-files=all -- {{ ('facts/' ~ factotum_scope.dir ~ '/*.static.yml') | quote }}
+                chdir: "{{ r_workdir.path }}/repo"
+              register: r_git_status
+              changed_when: false
+
+            - name: Build run log
+              ansible.builtin.set_fact:
+                factotum_run:
+                  schema_version: "{{ factotum_schema_version }}"
+                  run_id: "{{ factotum_run_id }}"
+                  timestamp: "{{ factotum_run_ts }}"
+                  job_id: "{{ tower_job_id | default(awx_job_id) | default(None) }}"
+                  organization: "{{ factotum_scope_meta.organization }}"
+                  inventory: "{{ factotum_scope_meta.inventory }}"
+                  changed: "{{ _changed | length > 0 }}"
+                  summary:
+                    attempted: "{{ ansible_play_hosts_all | length }}"
+                    successful: "{{ _successful | length }}"
+                    failed: "{{ _failed | length }}"
+                    changed: "{{ _changed | length }}"
+                  hosts:
+                    attempted: "{{ ansible_play_hosts_all | sort }}"
+                    successful: "{{ _successful | sort }}"
+                    failed: "{{ dict(_failed | zip(_failed | map('extract', hostvars, 'factotum_failure'))) }}"
+                    changed: "{{ _changed | sort }}"
+                    new: "{{ _new | sort }}"
+                    notes: "{{ dict(_noted | map(attribute='inventory_hostname') | zip(_noted | map(attribute='factotum_notes'))) }}"
+              vars:
+                _successful: "{{ ansible_play_hosts_all | map('extract', hostvars) | selectattr('factotum_ok') | map(attribute='inventory_hostname') | list }}"
+                _failed: "{{ ansible_play_hosts_all | difference(_successful) }}"
+                _noted: >-
+                  {{ ansible_play_hosts_all | map('extract', hostvars)
+                     | selectattr('factotum_notes', 'defined') | selectattr('factotum_notes') | list }}
+                _host_re: "^.. facts/{{ factotum_scope.dir | regex_escape }}/(.*)\\.static\\.yml$"
+                _changed: "{{ r_git_status.stdout_lines | map('regex_replace', _host_re, '\\1') | list }}"
+                _new: "{{ r_git_status.stdout_lines | select('match', '^\\?\\? ') | map('regex_replace', _host_re, '\\1') | list }}"
+
+            - name: Write run log
+              ansible.builtin.copy:
+                content: "{{ factotum_run | to_nice_json(indent=2, sort_keys=True) }}\n"
+                dest: "{{ r_workdir.path }}/repo/runs/{{ factotum_scope.dir }}/{{ factotum_run_id }}.json"
+                mode: "0644"
+
+            - name: Stage results  # noqa: command-instead-of-module
+              ansible.builtin.command:
+                cmd: git add -A -- {{ ('facts/' ~ factotum_scope.dir) | quote }} {{ ('runs/' ~ factotum_scope.dir) | quote }}
+                chdir: "{{ r_workdir.path }}/repo"
+              changed_when: true
+
+            - name: Commit results
+              ansible.builtin.command:
+                argv:
+                  - git
+                  - commit
+                  - -m
+                  - >-
+                    factotum run {{ factotum_run_id }}:
+                    {{ factotum_scope.dir }}
+                    {{ factotum_run.summary.successful }}/{{ factotum_run.summary.attempted }} collected,
+                    {{ factotum_run.summary.failed }} failed,
+                    {{ factotum_run.changed | ternary(factotum_run.summary.changed ~ ' drifted', 'no drift') }}
+                chdir: "{{ r_workdir.path }}/repo"
+              changed_when: true
+
+            - name: Verify commit signature  # noqa: command-instead-of-module
+              when: factotum_git_sign | bool
+              ansible.builtin.command:
+                cmd: git verify-commit HEAD
+                chdir: "{{ r_workdir.path }}/repo"
+              changed_when: false
+
+            - name: Push results  # noqa: command-instead-of-module
+              ansible.builtin.shell:
+                cmd: >-
+                  git pull --rebase --quiet origin {{ factotum_repo_branch | quote }} &&
+                  git push --quiet origin HEAD:{{ factotum_repo_branch | quote }}
+                chdir: "{{ r_workdir.path }}/repo"
+              register: r_push
+              retries: 3
+              delay: 5
+              until: r_push is succeeded
+              changed_when: true
+
+            - name: Report drift
+              ansible.builtin.debug:
+                var: factotum_run.hosts
+
+      always:
+        - name: Stop gpg-agent
+          when:
+            - r_workdir.path is defined
+            - factotum_git_sign | bool
+          ansible.builtin.command:
+            argv: [gpgconf, --kill, gpg-agent]
+          environment:
+            GNUPGHOME: "{{ r_workdir.path }}/gnupg"
+          changed_when: false
+          failed_when: false
+
+        - name: Remove working directory
+          when: r_workdir.path is defined
+          ansible.builtin.file:
+            path: "{{ r_workdir.path }}"
+            state: absent

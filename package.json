@@ -8,7 +8,7 @@
     "dev": "npm run build -w @factotum/core && concurrently -n server,web -c cyan,magenta \"npm run dev -w @factotum/server\" \"npm run dev -w @factotum/web\"",
     "build": "npm run build -w @factotum/core && npm run build -w @factotum/server && npm run build -w @factotum/web",
     "start": "node apps/server/dist/main.js",
-    "test": "npm run test -w @factotum/core",
+    "test": "npm run test -w @factotum/core && npm run test -w @factotum/server",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {

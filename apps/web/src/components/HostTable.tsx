@@ -1,10 +1,12 @@
-import type { HostSummary } from '@factotum/core';
+import { hostKey, type HostSummary } from '@factotum/core';
 import { Label } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr, type ThProps } from '@patternfly/react-table';
 import { ArrowUp, CircleAlert, GitCompareArrows, Server, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { duration, pct, relTime } from '../lib/format';
+import { useLinks } from '../lib/scope';
+import { ScopeLabel, useHostText } from './HostName';
 
 function Meter({ value, label }: { value?: number; label: string }) {
   if (value === undefined) return <span className="fx-subtle">—</span>;
@@ -23,6 +25,8 @@ function Meter({ value, label }: { value?: number; label: string }) {
 type SortKey = 'host' | 'os' | 'lastDriftAt' | 'driftCount30' | 'memUsedPct' | 'maxMountUsedPct' | 'loadavg1';
 
 export function HostTable({ hosts }: { hosts: HostSummary[] }) {
+  const links = useLinks();
+  const hostText = useHostText();
   const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({ key: 'host', dir: 'asc' });
   const cols: { key: SortKey; label: string }[] = [
     { key: 'host', label: 'Host' },
@@ -57,11 +61,14 @@ export function HostTable({ hosts }: { hosts: HostSummary[] }) {
       </Thead>
       <Tbody>
         {sorted.map((h) => (
-          <Tr key={h.host}>
+          <Tr key={hostKey(h)}>
             <Td dataLabel="Host">
-              <Link to={`/hosts/${encodeURIComponent(h.host)}`} viewTransition className="fx-icon-inline fx-mono">
-                <Server size={14} aria-hidden /> {h.host}
-              </Link>
+              <span className="fx-host-name">
+                <Link to={links.host(h)} viewTransition className="fx-icon-inline fx-mono">
+                  <Server size={14} aria-hidden /> {h.host}
+                </Link>
+                <ScopeLabel org={h.org} inventory={h.inventory} />
+              </span>
               {h.uptimeSeconds !== undefined && (
                 <div className="fx-subtle fx-icon-inline" style={{ display: 'flex', fontSize: 'var(--pf-t--global--font--size--xs)' }} title="Uptime">
                   <ArrowUp size={12} aria-label="Up" /> {duration(h.uptimeSeconds)}
@@ -74,7 +81,7 @@ export function HostTable({ hosts }: { hosts: HostSummary[] }) {
             </Td>
             <Td dataLabel="Last drift">
               {h.lastDriftAt ? (
-                <Link to={`/hosts/${encodeURIComponent(h.host)}?tab=changes&compare=lastchange`} className="fx-icon-inline">
+                <Link to={links.host(h, { tab: 'changes', compare: 'lastchange' })} className="fx-icon-inline">
                   <GitCompareArrows size={14} aria-hidden /> {relTime(h.lastDriftAt)}
                 </Link>
               ) : (
@@ -83,8 +90,8 @@ export function HostTable({ hosts }: { hosts: HostSummary[] }) {
             </Td>
             <Td dataLabel="Drift (30 runs)" className="fx-num">{h.driftCount30 ?? 0}</Td>
             <Td dataLabel="Load 1m" className="fx-num">{h.loadavg1?.toFixed(2) ?? '—'}</Td>
-            <Td dataLabel="Memory"><Meter value={h.memUsedPct} label={`${h.host} memory used`} /></Td>
-            <Td dataLabel="Fullest mount"><Meter value={h.maxMountUsedPct} label={`${h.host} fullest mount used`} /></Td>
+            <Td dataLabel="Memory"><Meter value={h.memUsedPct} label={`${hostText(h)} memory used`} /></Td>
+            <Td dataLabel="Fullest mount"><Meter value={h.maxMountUsedPct} label={`${hostText(h)} fullest mount used`} /></Td>
             <Td dataLabel="Status">
               <span className="fx-row">
                 {h.failed && <Label color="red" icon={<CircleAlert size={12} />} isCompact>Failed</Label>}

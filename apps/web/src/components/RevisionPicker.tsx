@@ -1,4 +1,4 @@
-import type { FactKind } from '@factotum/core';
+import type { FactKind, HostRef } from '@factotum/core';
 import { Divider, MenuToggle, Select, SelectGroup, SelectList, SelectOption } from '@patternfly/react-core';
 import { GitCommitHorizontal, History } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -24,7 +24,7 @@ export function RevisionPicker({
   label,
   mode,
 }: {
-  host: string;
+  host: HostRef;
   kind: FactKind;
   value: string;
   onChange: (v: string) => void;
