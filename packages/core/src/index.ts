@@ -6,3 +6,4 @@ export * from './diff.js';
 export * from './tree.js';
 export * from './types.js';
 export * from './scope.js';
+export * from './family.js';

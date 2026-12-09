@@ -13,7 +13,12 @@ export function relTime(ts?: string | null, now = Date.now()): string {
   const units: [Intl.RelativeTimeFormatUnit, number][] = [
     ['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1],
   ];
-  for (const [u, s] of units) if (abs >= s || u === 'second') return rtf.format(Math.round(diff / s), u);
+  for (const [u, s] of units) {
+    if (abs < s && u !== 'second') continue;
+    const n = Math.round(diff / s);
+    // Intl's short English style says "15 hr. ago"; prefer "15 hrs ago" / "1 hr ago".
+    return rtf.format(n, u).replace(/\bhr\./, Math.abs(n) === 1 ? 'hr' : 'hrs');
+  }
   return '—';
 }
 

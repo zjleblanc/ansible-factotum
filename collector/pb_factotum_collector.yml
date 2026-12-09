@@ -24,13 +24,10 @@
     factotum_git_known_hosts:
       - github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
     factotum_git_sign: true
-    # Signing key must not be passphrase protected.
     factotum_gpg_key_file: "{{ lookup('ansible.builtin.env', 'GPG_PRIVATE_KEY_FILE') }}"
     factotum_schema_version: 1
 
-    # Scope: AAP Organization -> Inventory. AAP injects the inventory (awx_inventory_*) but not the
-    # organization, so set factotum_organization (and optionally factotum_organization_id) as an
-    # extra var on the job template. CLI runs set both factotum_organization and factotum_inventory.
+    # Scope: AAP Organization -> Inventory
     factotum_organization: ""
     factotum_organization_id: ""
     factotum_inventory: "{{ awx_inventory_name | default(tower_inventory_name) | default('') }}"
@@ -55,6 +52,8 @@
       - mounts.*.block_used
       - mounts.*.inode_available
       - mounts.*.inode_used
+      # Filesystems that allocate inodes on demand (XFS, tmpfs, overlay) grow inode_total with usage.
+      - mounts.*.inode_total
       - lvm.vgs.*.free_g
       - lvm.pvs.*.free_g
       - env.SSH_CLIENT

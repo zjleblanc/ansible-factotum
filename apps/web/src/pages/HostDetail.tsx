@@ -26,7 +26,7 @@ import {
   ToolbarContent,
   ToolbarItem,
 } from '@patternfly/react-core';
-import { Activity, FolderTree, GitCommitHorizontal, GitCompareArrows, History, Server } from 'lucide-react';
+import { Activity, FolderTree, GitCommitHorizontal, GitCompareArrows, History, Server, TriangleAlert } from 'lucide-react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useDiff, useHostHistory, useHosts, useMetrics } from '../api/hooks';
 import { Sparkline } from '../components/charts';
@@ -92,6 +92,16 @@ export default function HostDetail() {
             <DescriptionListGroup><DescriptionListTerm>Fullest mount</DescriptionListTerm><DescriptionListDescription>{pct(summary.maxMountUsedPct)}</DescriptionListDescription></DescriptionListGroup>
             <DescriptionListGroup><DescriptionListTerm>Virtualization</DescriptionListTerm><DescriptionListDescription>{summary.virtualization ?? '—'}</DescriptionListDescription></DescriptionListGroup>
           </DescriptionList>
+        )}
+        {summary?.lastRun?.failure !== undefined && (
+          <Alert isInline isPlain variant="danger" title={<>Collection failed in the latest run · <RunRef runId={summary.lastRun.runId} ts={summary.lastRun.ts} scope={host} /></>} style={{ marginBlockStart: '.5rem' }}>
+            <code>{typeof summary.lastRun.failure === 'string' ? summary.lastRun.failure : JSON.stringify(summary.lastRun.failure)}</code>
+          </Alert>
+        )}
+        {summary?.lastRun && summary.lastRun.notes.length > 0 && (
+          <Alert isInline isPlain variant="warning" customIcon={<TriangleAlert size={16} />} title={<>Notes from the latest run · <RunRef runId={summary.lastRun.runId} ts={summary.lastRun.ts} scope={host} /></>} style={{ marginBlockStart: '.5rem' }}>
+            {summary.lastRun.notes.map((m, i) => <div key={i} className="fx-mono" style={{ fontSize: 'var(--pf-t--global--font--size--sm)' }}>{m}</div>)}
+          </Alert>
         )}
         {summary?.collectionErrors.map((e, i) => (
           <Alert key={i} isInline isPlain variant="warning" title="Collection warning" style={{ marginBlockStart: '.5rem' }}>

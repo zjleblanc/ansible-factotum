@@ -32,20 +32,15 @@ import { ScopePicker } from './components/ScopePicker';
 import { useScope, withScope } from './lib/scope';
 
 const NAV = [
-  { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/explore', label: 'Estate explorer', icon: FolderTree },
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/explore', label: 'Inventory Explorer', icon: FolderTree },
   { to: '/hosts', label: 'Hosts', icon: Server },
-  { to: '/runs', label: 'Runs & history', icon: History },
-  { to: '/facts', label: 'Fact lens', icon: ScanSearch },
+  { to: '/runs', label: 'Runs & History', icon: History },
+  { to: '/facts', label: 'Fact Lens', icon: ScanSearch },
 ];
 
 function Logo() {
-  return (
-    <svg viewBox="0 0 32 32" aria-hidden>
-      <rect width="32" height="32" rx="7" fill="var(--pf-t--color--teal--60)" />
-      <path d="M9 8h14v4H13.5v3H21v4h-7.5v5H9z" fill="var(--pf-t--color--teal--10)" />
-    </svg>
-  );
+  return <img src="/factotum.png" alt="" width={32} height={32} />;
 }
 
 function IndexIndicator() {
@@ -120,7 +115,7 @@ export function App() {
         <MastheadBrand>
           <MastheadLogo component={(p: object) => <NavLink to={withScope('/', scope)} {...p} />}>
             <span className="fx-logo">
-              <Logo /> Factotum <small>estate facts &amp; drift</small>
+              <Logo /> Factotum <small>inventory facts &amp; drift</small>
             </span>
           </MastheadLogo>
         </MastheadBrand>

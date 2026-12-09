@@ -25,7 +25,7 @@ import { HostName } from '../components/HostName';
 import { useScope } from '../lib/scope';
 
 /**
- * Estate explorer: estate → host → static|dynamic → fact tree, with the latest
+ * Inventory explorer: inventory → host → static|dynamic → fact tree, with the latest
  * change (HEAD vs HEAD~1) badged on every branch, and a detail pane.
  */
 export default function Explorer() {
@@ -48,7 +48,7 @@ export default function Explorer() {
   return (
     <>
       <PageSection>
-        <Title headingLevel="h1">Estate explorer</Title>
+        <Title headingLevel="h1">Inventory Explorer</Title>
         <Content component="p" className="fx-subtle">
           Browse every collected fact. Badges show what changed in the latest run (+ added, − removed, ✎ modified) and roll up to every parent.
         </Content>
@@ -67,7 +67,7 @@ export default function Explorer() {
         </div>
         <div style={{ display: 'grid', gap: 'var(--pf-t--global--spacer--md)', gridTemplateColumns: 'minmax(12rem, 16rem) minmax(0, 1fr)', marginBlockStart: '1rem' }}>
           <Card isCompact>
-            <CardHeader><CardTitle>Estate</CardTitle></CardHeader>
+            <CardHeader><CardTitle>Inventory</CardTitle></CardHeader>
             <CardBody style={{ paddingInline: 0 }}>
               {hosts.isLoading ? (
                 <Spinner size="md" aria-label="Loading hosts" />

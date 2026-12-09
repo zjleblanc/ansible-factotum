@@ -21,7 +21,7 @@ export default function Runs() {
   return (
     <>
       <PageSection>
-        <Title headingLevel="h1">Runs &amp; history</Title>
+        <Title headingLevel="h1">Runs &amp; History</Title>
         <p className="fx-subtle">One commit per collection run. Select a run to see per-host changes.</p>
       </PageSection>
       <PageSection>

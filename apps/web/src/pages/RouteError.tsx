@@ -11,7 +11,7 @@ export function RouteError() {
         <EmptyStateBody>{msg}</EmptyStateBody>
         <EmptyStateFooter>
           <EmptyStateActions>
-            <Button component={(p: object) => <Link to="/" {...p} />}>Back to overview</Button>
+            <Button component={(p: object) => <Link to="/" {...p} />}>Back to dashboard</Button>
           </EmptyStateActions>
         </EmptyStateFooter>
       </EmptyState>

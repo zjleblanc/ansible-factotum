@@ -1,7 +1,7 @@
-import { type Category, type HeatCell, type Overview } from '@factotum/core';
+import { factFamily, type Category, type ChangeOp, type DriftFamily, type HeatCell, type Overview } from '@factotum/core';
 import { Hono } from 'hono';
 import { headRow, toCommit, toRun, type CommitRow, type Ctx, type RunRow } from '../context.js';
-import { resolveScope } from '../scope.js';
+import { resolveScope, type ScopeSet } from '../scope.js';
 import { hostSummaries } from './hosts-summary.js';
 
 export function overviewRoutes(ctx: Ctx) {
@@ -21,7 +21,7 @@ export function overviewRoutes(ctx: Ctx) {
         recentRuns: [],
         heatmap: { shas: [], hosts: [], cells: [] },
         topCategories: [],
-        topPaths: [],
+        drift: { window: [], families: [] },
         hosts: [],
         index: indexer.status,
       });
@@ -114,14 +114,7 @@ export function overviewRoutes(ctx: Ctx) {
         )
         .all(window, ...wc.params) as { category: Category; count: number }[]
     ).map((r) => ({ category: r.category, count: r.count }));
-    const topPaths = db
-      .prepare(
-        `SELECT c.path, COUNT(DISTINCT c.scope_id || '/' || c.host) AS hosts, COUNT(*) AS count FROM changes c
-         JOIN change_summary s ON s.seq = c.seq AND s.scope_id = c.scope_id AND s.host = c.host AND s.kind = c.kind
-         WHERE c.kind = 'static' AND c.seq >= ? AND s.status = 'changed' AND ${wc.sql}
-         GROUP BY c.path ORDER BY hosts DESC, count DESC LIMIT 15`,
-      )
-      .all(window, ...wc.params) as { path: string; hosts: number; count: number }[];
+    const drift = driftFamilies(ctx, scopes, window, scopeCommits, scopeParams);
 
     const totals = {
       hosts: hosts.length,
@@ -140,11 +133,101 @@ export function overviewRoutes(ctx: Ctx) {
       recentRuns: runs,
       heatmap: { shas: cols.map(toCommit), hosts: rows.map((r) => r.ref), cells },
       topCategories,
-      topPaths: topPaths.map((p) => ({ path: p.path, hosts: p.hosts, count: p.count })),
+      drift,
       hosts,
       index: indexer.status,
     });
   });
 
   return app;
+}
+
+/**
+ * Static drift in the window folded into fact families, ranked by spread (hosts),
+ * then persistence (commits). Leaf-level ranking is dominated by one noisy list.
+ */
+function driftFamilies(
+  ctx: Ctx,
+  scopes: ScopeSet,
+  window: number,
+  scopeCommits: string,
+  scopeParams: (string | number)[],
+  limit = 6,
+): Overview['drift'] {
+  const { db } = ctx;
+  const cols = db
+    .prepare(`SELECT * FROM commits WHERE seq IN (${scopeCommits}) AND seq >= ? ORDER BY seq`)
+    .all(...scopeParams, window) as unknown as CommitRow[];
+  const colIndex = new Map(cols.map((c, i) => [c.seq, i]));
+  const wc = scopes.where('c.scope_id');
+  const rows = db
+    .prepare(
+      `SELECT c.path, c.category, c.scope_id, c.host, c.seq, COUNT(*) AS n, MAX(c.rowid) AS last FROM changes c
+       JOIN change_summary s ON s.seq = c.seq AND s.scope_id = c.scope_id AND s.host = c.host AND s.kind = c.kind
+       WHERE c.kind = 'static' AND c.seq >= ? AND s.status = 'changed' AND ${wc.sql}
+       GROUP BY c.path, c.scope_id, c.host, c.seq`,
+    )
+    .all(window, ...wc.params) as { path: string; category: Category; scope_id: number; host: string; seq: number; n: number; last: number }[];
+
+  interface Acc {
+    category: Category;
+    hosts: Set<string>;
+    members: Set<string>;
+    changes: number;
+    perCommit: Map<number, Set<string>>;
+    last: { seq: number; rowid: number };
+  }
+  const fams = new Map<string, Acc>();
+  for (const r of rows) {
+    const { key, member } = factFamily(r.path, r.category);
+    let f = fams.get(key);
+    if (!f) {
+      f = { category: r.category, hosts: new Set(), members: new Set(), changes: 0, perCommit: new Map(), last: { seq: -1, rowid: -1 } };
+      fams.set(key, f);
+    }
+    const hk = `${r.scope_id}/${r.host}`;
+    f.hosts.add(hk);
+    if (member !== undefined) f.members.add(`${hk}/${member}`);
+    f.changes += r.n;
+    if (!f.perCommit.has(r.seq)) f.perCommit.set(r.seq, new Set());
+    f.perCommit.get(r.seq)!.add(hk);
+    if (r.seq > f.last.seq || (r.seq === f.last.seq && r.last > f.last.rowid)) f.last = { seq: r.seq, rowid: r.last };
+  }
+
+  const ranked = [...fams.entries()]
+    .sort(([, a], [, b]) => b.hosts.size - a.hosts.size || b.perCommit.size - a.perCommit.size || b.changes - a.changes)
+    .slice(0, limit);
+  const latestStmt = db.prepare(
+    `SELECT c.scope_id, c.host, c.path, c.op, c.old, c.new, k.sha, k.ts FROM changes c JOIN commits k ON k.seq = c.seq WHERE c.rowid = ?`,
+  );
+  const families: DriftFamily[] = ranked.map(([family, f]) => {
+    const activity = cols.map(() => 0);
+    for (const [seq, hs] of f.perCommit) {
+      const i = colIndex.get(seq);
+      if (i !== undefined) activity[i] = hs.size;
+    }
+    const l = latestStmt.get(f.last.rowid) as {
+      scope_id: number; host: string; path: string; op: ChangeOp; old: string | null; new: string | null; sha: string; ts: string;
+    };
+    return {
+      family,
+      category: f.category,
+      hosts: f.hosts.size,
+      members: f.members.size,
+      changes: f.changes,
+      commits: f.perCommit.size,
+      activity,
+      latest: {
+        ...scopes.ref(l.scope_id),
+        host: l.host,
+        path: l.path,
+        op: l.op,
+        old: l.old ?? undefined,
+        new: l.new ?? undefined,
+        sha: l.sha,
+        ts: l.ts,
+      },
+    };
+  });
+  return { window: cols.map(toCommit), families };
 }

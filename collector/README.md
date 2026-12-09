@@ -2,7 +2,7 @@
 
 The reference collector for ansible-factotum. It is a working playbook (it feeds the
 [zjleblanc/ansible-factotum-store](https://github.com/zjleblanc/ansible-factotum-store) repo behind
-the demo) and a starting point if you deploy the factotum app against your own estate. The app only
+the demo) and a starting point if you deploy the factotum app against your own inventory. The app only
 reads git, so any process that writes the same store layout works; this playbook is one way to do it.
 
 `pb_factotum_collector.yml` gathers all facts (setup `all`, packages, services) from hosts in

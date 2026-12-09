@@ -7,19 +7,17 @@ import {
   CardTitle,
   EmptyState,
   EmptyStateBody,
-  List,
-  ListItem,
   PageSection,
   Spinner,
   Title,
 } from '@patternfly/react-core';
-import { Clock, Database, GitCompareArrows, Server, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { Clock, Database, GitCompareArrows, Server, ShieldAlert } from 'lucide-react';
 import { useNavigate } from 'react-router';
-import { ScopeLabel } from '../components/HostName';
 import { useLinks, useScope } from '../lib/scope';
 import { useOverview } from '../api/hooks';
 import { BarList, ColumnChart } from '../components/charts';
 import { DriftHeatmap } from '../components/DriftHeatmap';
+import { DriftFamilies } from '../components/DriftFamilies';
 import { HostTable } from '../components/HostTable';
 import { dateTime, formatCommitMessage, fullDateTime, num, relTime, runLabel, runSummary, shortDateTime, shortSha } from '../lib/format';
 
@@ -67,8 +65,8 @@ export default function Dashboard() {
   const nav = useNavigate();
   const links = useLinks();
 
-  if (isLoading) return <PageSection><Spinner aria-label="Loading overview" /></PageSection>;
-  if (error) return <PageSection><Alert variant="danger" title="Could not load overview">{(error as Error).message}</Alert></PageSection>;
+  if (isLoading) return <PageSection><Spinner aria-label="Loading dashboard" /></PageSection>;
+  if (error) return <PageSection><Alert variant="danger" title="Could not load dashboard">{(error as Error).message}</Alert></PageSection>;
   if (!o || !o.head) {
     return (
       <PageSection>
@@ -80,21 +78,10 @@ export default function Dashboard() {
   }
 
   const runs = o.recentRuns.toReversed();
-  // Each inventory runs on its own schedule: take the latest run of every inventory in view.
-  const latestRuns = o.recentRuns.filter(
-    (r, i, all) => all.findIndex((x) => x.org === r.org && x.inventory === r.inventory) === i,
-  );
-  const notes = latestRuns.flatMap((r) => Object.entries(r.notes).map(([host, msgs]) => ({ run: r, host, msgs })));
-  const failed = latestRuns.flatMap((r) => Object.entries(r.failedHosts).map(([host, why]) => ({ run: r, host, why })));
-
   return (
     <>
       <PageSection>
-        <Title headingLevel="h1">Estate overview</Title>
-        <p className="fx-subtle">
-          Latest: <span title={fullDateTime(o.head.ts)}>{shortDateTime(o.head.ts)}</span> · {formatCommitMessage(o.head.message)} ·{' '}
-          <span className="fx-mono fx-subtle" title={o.head.sha}>{shortSha(o.head.sha)}</span>
-        </p>
+        <Title headingLevel="h1">Dashboard</Title>
       </PageSection>
       <PageSection className={isPlaceholderData ? 'fx-refetching' : undefined}>
         <div className="fx-grid">
@@ -104,7 +91,7 @@ export default function Dashboard() {
             <Card className="fx-card">
               <CardHeader>
                 <CardTitle>
-                  <Title headingLevel="h2" size="lg">Drift over time</Title>
+                  <Title headingLevel="h2" size="lg">Drift Over Time</Title>
                 </CardTitle>
                 <span className="fx-subtle">Static fact changes per host, last {o.heatmap.shas.length} commits — select a cell to open the diff</span>
               </CardHeader>
@@ -115,7 +102,7 @@ export default function Dashboard() {
           <div className="fx-span-4">
             <Card className="fx-card">
               <CardHeader>
-                <CardTitle><Title headingLevel="h2" size="lg">Drift by category</Title></CardTitle>
+                <CardTitle><Title headingLevel="h2" size="lg">Drift by Category</Title></CardTitle>
                 <span className="fx-subtle">Static changes, last 30 commits (new hosts excluded)</span>
               </CardHeader>
               <CardBody>
@@ -134,7 +121,7 @@ export default function Dashboard() {
           <div className="fx-span-6">
             <Card className="fx-card">
               <CardHeader>
-                <CardTitle><Title headingLevel="h2" size="lg">Hosts changed per run</Title></CardTitle>
+                <CardTitle><Title headingLevel="h2" size="lg">Hosts Changed per Run</Title></CardTitle>
                 <span className="fx-subtle">As reported by each run; red triangle = a host failed collection</span>
               </CardHeader>
               <CardBody>
@@ -157,75 +144,17 @@ export default function Dashboard() {
           <div className="fx-span-6">
             <Card className="fx-card">
               <CardHeader>
-                <CardTitle><Title headingLevel="h2" size="lg">Most-drifting facts</Title></CardTitle>
-                <span className="fx-subtle">Paths ranked by hosts affected, last 30 commits</span>
+                <CardTitle><Title headingLevel="h2" size="lg">Most-Drifting Facts</Title></CardTitle>
+                <span className="fx-subtle">Fact families ranked by hosts affected, then how often they change. Last {o.drift.window.length} runs</span>
               </CardHeader>
-              <CardBody>
-                {o.topPaths.length ? (
-                  <List isPlain>
-                    {o.topPaths.slice(0, 8).map((p) => (
-                      <ListItem key={p.path}>
-                        <a
-                          href={links.to(`/facts?path=${encodeURIComponent(p.path)}`)}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            nav(links.to(`/facts?path=${encodeURIComponent(p.path)}`), { viewTransition: true });
-                          }}
-                          className="fx-mono"
-                          style={{ overflowWrap: 'anywhere', fontSize: 'var(--pf-t--global--font--size--sm)' }}
-                        >
-                          {p.path}
-                        </a>{' '}
-                        <span className="fx-subtle fx-num">· {p.hosts} host{p.hosts > 1 ? 's' : ''}, {p.count}×</span>
-                      </ListItem>
-                    ))}
-                  </List>
-                ) : (
-                  <p className="fx-subtle">No drift recorded in this window.</p>
-                )}
-              </CardBody>
+              <CardBody><DriftFamilies drift={o.drift} hostsInScope={o.hosts.length} /></CardBody>
             </Card>
           </div>
-
-          {(notes.length > 0 || failed.length > 0) && (
-            <div className="fx-span-12">
-              <Card>
-                <CardHeader>
-                  <CardTitle><Title headingLevel="h2" size="lg">Latest run notes</Title></CardTitle>
-                </CardHeader>
-                <CardBody>
-                  {failed.map(({ run, host, why }) => (
-                    <Alert
-                      key={`${run.org}/${run.inventory}/${host}`}
-                      isInline
-                      isPlain
-                      variant="danger"
-                      title={<span className="fx-host-name">{host}: collection failed <ScopeLabel org={run.org} inventory={run.inventory} /></span>}
-                    >
-                      <code>{typeof why === 'string' ? why : JSON.stringify(why)}</code>
-                    </Alert>
-                  ))}
-                  {notes.map(({ run, host, msgs }) => (
-                    <Alert
-                      key={`${run.org}/${run.inventory}/${host}`}
-                      isInline
-                      isPlain
-                      variant="warning"
-                      customIcon={<TriangleAlert size={16} />}
-                      title={<span className="fx-host-name">{host} <ScopeLabel org={run.org} inventory={run.inventory} /></span>}
-                    >
-                      {msgs.map((m, i) => <div key={i} className="fx-mono" style={{ fontSize: 'var(--pf-t--global--font--size--sm)' }}>{m}</div>)}
-                    </Alert>
-                  ))}
-                </CardBody>
-              </Card>
-            </div>
-          )}
 
           <div className="fx-span-12">
             <Card>
               <CardHeader>
-                <CardTitle><Title headingLevel="h2" size="lg">Current state</Title></CardTitle>
+                <CardTitle><Title headingLevel="h2" size="lg">Current State</Title></CardTitle>
                 <span className="fx-subtle">Identity from static facts, vitals from the latest dynamic collection</span>
               </CardHeader>
               <CardBody><HostTable hosts={o.hosts} /></CardBody>

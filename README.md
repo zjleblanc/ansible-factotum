@@ -1,12 +1,12 @@
 # ansible-factotum
 
-A lightweight web UI for the estate facts that Ansible commits to an
+A lightweight web UI for the inventory facts that Ansible commits to an
 [`ansible-factotum-store`](https://github.com/zjleblanc/ansible-factotum-store) git repo.
 It shows the current state of every host, drift in static facts, and an accurate,
 commit-backed history. You can explore it down to any individual fact.
 
 - **Overview dashboard.** KPIs, a drift heatmap (hosts × commits), drift by category, hosts changed per run, the most-drifting facts, run notes, and a current-state host table.
-- **Estate explorer.** An estate → host → static/dynamic → fact tree that loads lazily. Change badges (+ added, − removed, ✎ modified) roll up to every ancestor. Includes search and a detail pane.
+- **Inventory explorer.** An inventory → host → static/dynamic → fact tree that loads lazily. Change badges (+ added, − removed, ✎ modified) roll up to every ancestor. Includes search and a detail pane.
 - **Host detail.** A diff between any two revisions, a fact tree with a revision picker, the host's revision history, and sparklines of its dynamic metrics.
 - **Runs & history.** Paginated run history, with per-host static and dynamic diffs for each run.
 - **Fact lens.** One fact path across every host. It flags hosts that differ from the majority and shows when each host changed.
@@ -52,7 +52,7 @@ can also be split per org (separate repos, sparse checkouts) without changing th
 [`collector/`](collector/README.md) holds the reference collector: an Ansible playbook that gathers
 facts, normalizes them into the static/dynamic split above, writes the run log and pushes one (optionally
 GPG-signed) commit per run. It is what feeds the demo store, and the starting point for deploying factotum
-against your own estate, from the CLI or as an AAP job template. The app only reads git, so any
+against your own inventory, from the CLI or as an AAP job template. The app only reads git, so any
 collector that writes this layout works.
 
 ## Normalized data model

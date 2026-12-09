@@ -80,7 +80,7 @@ code, .fx-mono { font-family: var(--fx-mono); }
 
 /* Brand masthead mark */
 .fx-logo { display: inline-flex; align-items: center; gap: .5rem; font-family: var(--pf-t--global--font--family--heading); font-weight: 600; font-size: 1.125rem; color: var(--pf-t--global--text--color--regular); text-decoration: none; }
-.fx-logo svg { inline-size: 28px; block-size: 28px; flex: none; }
+.fx-logo img { inline-size: 32px; block-size: 32px; flex: none; }
 .fx-logo small { white-space: nowrap; font-weight: 400; color: var(--pf-t--global--text--color--subtle); font-size: .875rem; }
 
 /* ---- Layout ---- */
@@ -123,6 +123,20 @@ code, .fx-mono { font-family: var(--fx-mono); }
 .fx-legend-ramp i { inline-size: 14px; block-size: 10px; border-radius: 2px; display: inline-block; }
 .fx-swatch { inline-size: 14px; block-size: 10px; border-radius: 2px; display: inline-block; vertical-align: middle; margin-inline-end: .25rem; }
 
+
+/* Drift families (dashboard) */
+.fx-drift-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.fx-drift-row { display: grid; gap: .375rem; padding-block: .625rem; border-block-start: 1px solid var(--fx-grid); }
+.fx-drift-row:first-child { border-block-start: 0; padding-block-start: 0; }
+.fx-drift-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; font-size: var(--pf-t--global--font--size--sm); }
+.fx-drift-stats { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; font-size: var(--pf-t--global--font--size--xs); }
+.fx-drift-num { color: var(--pf-t--global--text--color--regular); font-weight: 600; }
+.fx-drift-strip { display: grid; gap: 2px; align-items: end; inline-size: min(10rem, 100%); block-size: 18px; }
+.fx-drift-strip > i { display: block; block-size: 2px; border-radius: 1px; background: var(--fx-cell-empty); }
+.fx-drift-strip > i[data-on] { background: var(--fx-series); border-radius: 2px 2px 0 0; }
+.fx-drift-strip > i:hover { outline: 1px solid var(--pf-t--global--text--color--regular); outline-offset: 1px; }
+.fx-drift-latest { font-size: var(--pf-t--global--font--size--xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-drift-old { color: var(--pf-t--global--text--color--subtle); }
 
 /* Diff list */
 .fx-diff { display: grid; gap: 2px; font-family: var(--fx-mono); font-size: var(--pf-t--global--font--size--sm); }
@@ -231,4 +245,4 @@ code, .fx-mono { font-family: var(--fx-mono); }
 .fx-host-name { display: inline-flex; align-items: center; gap: var(--pf-t--global--spacer--xs); min-inline-size: 0; }
 .fx-scope-label { font-family: var(--pf-t--global--font--family--body); font-weight: normal; }
 /* The tagline would collide with the scope picker on narrower screens. */
-@media (max-width: 1599px) { .fx-logo small { display: none; } }
+@media (max-width: 1799px) { .fx-logo small { display: none; } }

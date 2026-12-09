@@ -4,23 +4,35 @@ import type { ScopeSet } from '../scope.js';
 
 const str = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : String(v));
 
-/** Failed host names from the latest run of each scope at `seq` (each inventory runs on its own schedule). */
-export function failedLastRunByScope(ctx: Ctx, scopes: ScopeSet, seq: number): Map<number, Set<string>> {
+interface LatestRun {
+  runId: string;
+  ts: string;
+  failedHosts: Record<string, unknown>;
+  notes: Record<string, string[]>;
+}
+
+/** Latest run of each scope at `seq` (each inventory runs on its own schedule). */
+export function latestRunByScope(ctx: Ctx, scopes: ScopeSet, seq: number): Map<number, LatestRun> {
   const w = scopes.where('r.scope_id');
   const rows = ctx.db
     .prepare(
-      `SELECT r.scope_id, r.failed_hosts FROM runs r
+      `SELECT r.scope_id, r.run_id, r.ts, r.failed_hosts, r.notes FROM runs r
        WHERE ${w.sql} AND r.seq = (SELECT MAX(seq) FROM runs x WHERE x.scope_id = r.scope_id AND x.seq <= ?)`,
     )
-    .all(...w.params, seq) as { scope_id: number; failed_hosts: string }[];
-  return new Map(rows.map((r) => [r.scope_id, new Set(Object.keys(JSON.parse(r.failed_hosts)))]));
+    .all(...w.params, seq) as { scope_id: number; run_id: string; ts: string; failed_hosts: string; notes: string }[];
+  return new Map(
+    rows.map((r) => [
+      r.scope_id,
+      { runId: r.run_id, ts: r.ts, failedHosts: JSON.parse(r.failed_hosts), notes: JSON.parse(r.notes) },
+    ]),
+  );
 }
 
 /** Inventory row per host at a commit: identity from static facts, vitals from metrics. */
 export async function hostSummaries(ctx: Ctx, scopes: ScopeSet, seq: number): Promise<HostSummary[]> {
   const { db, docs } = ctx;
   const hosts = hostsAt(db, scopes, seq);
-  const failed = failedLastRunByScope(ctx, scopes, seq);
+  const latestRun = latestRunByScope(ctx, scopes, seq);
   // Drift window: the scope's own last 30 commits (inventories run on independent schedules).
   const windowStmt = db.prepare(
     'SELECT seq FROM (SELECT DISTINCT seq FROM host_revs WHERE scope_id = ? AND seq <= ?) ORDER BY seq DESC LIMIT 1 OFFSET 29',
@@ -57,6 +69,8 @@ export async function hostSummaries(ctx: Ctx, scopes: ScopeSet, seq: number): Pr
       const f = (sdoc?.facts ?? {}) as Record<string, unknown>;
       const drift = lastDrift.get(sid, host, seq) as { seq: number; sha: string; ts: string } | undefined;
       const seen = lastSeen.get(sid, host, seq) as { ts: string; run_id: string | null } | undefined;
+      const run = latestRun.get(sid);
+      const failed = !!run && Object.hasOwn(run.failedHosts, host);
       const errs = Array.isArray(ddoc?.collection_errors) ? (ddoc.collection_errors as unknown[]).map(String) : [];
       return {
         ...scopes.ref(sid),
@@ -72,8 +86,14 @@ export async function hostSummaries(ctx: Ctx, scopes: ScopeSet, seq: number): Pr
         driftCount30: (driftCount.get(sid, host, windowFor(sid), seq) as { n: number }).n,
         latestStaticChanges: (latestSummary.get(sid, host, 'static', seq) as { total: number } | undefined)?.total ?? 0,
         latestDynamicChanges: (latestSummary.get(sid, host, 'dynamic', seq) as { total: number } | undefined)?.total ?? 0,
-        failed: failed.get(sid)?.has(host) ?? false,
+        failed,
         collectionErrors: errs,
+        lastRun: run && {
+          runId: run.runId,
+          ts: run.ts,
+          failure: failed ? run.failedHosts[host] : undefined,
+          notes: run.notes[host] ?? [],
+        },
         uptimeSeconds: m(sid, host, 'uptime_seconds'),
         loadavg1: m(sid, host, 'loadavg.1m'),
         memUsedPct: m(sid, host, 'memory.used_pct'),

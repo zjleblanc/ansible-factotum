@@ -94,8 +94,8 @@ export default function RunDetail() {
         ))}
       </PageSection>
       <PageSection>
-        {section('Static drift', statics, 'Configuration and inventory facts. Any change here is drift.')}
-        {section('Dynamic state', dynamics, 'Runtime facts (load, memory, mounts usage) that change every run.')}
+        {section('Static Drift', statics, 'Configuration and inventory facts. Any change here is drift.')}
+        {section('Dynamic State', dynamics, 'Runtime facts (load, memory, mounts usage) that change every run.')}
       </PageSection>
     </>
   );

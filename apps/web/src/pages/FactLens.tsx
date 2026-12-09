@@ -14,7 +14,7 @@ import { dateTime, formatValue, fullDateTime, runLabel, shortDateTime, shortSha 
 
 const show = (v: unknown) => (v !== null && typeof v === 'object' ? stringify(v, { lineWidth: 0 }) : formatValue(v));
 
-/** One fact path across the estate: current value per host + that path's history per host. */
+/** One fact path across the inventory: current value per host + that path's history per host. */
 export default function FactLens() {
   const [sp, setSp] = useSearchParams();
   const path = sp.get('path') ?? '';
@@ -47,7 +47,7 @@ export default function FactLens() {
   return (
     <>
       <PageSection>
-        <Title headingLevel="h1">Fact lens</Title>
+        <Title headingLevel="h1">Fact Lens</Title>
         <p className="fx-subtle">Inspect one fact across every host — spot outliers and see when each host diverged.</p>
         <form
           className="fx-row"

@@ -1,6 +1,6 @@
 /** API contract shared by server and web. */
 import type { Category } from './categories.js';
-import type { Change, DiffSummary, OpCounts } from './diff.js';
+import type { Change, ChangeOp, DiffSummary, OpCounts } from './diff.js';
 import type { FactNodeView, SearchHit } from './tree.js';
 import type { HostRef, ScopeRef } from './scope.js';
 
@@ -45,6 +45,8 @@ export interface HostSummary extends HostRef {
   latestDynamicChanges: number;
   failed: boolean;
   collectionErrors: string[];
+  /** From the latest run of the host's inventory: why collection failed (when `failed`) and any notes it left for this host. */
+  lastRun?: { runId: string; ts: string; failure?: unknown; notes: string[] };
   uptimeSeconds?: number;
   loadavg1?: number;
   memUsedPct?: number;
@@ -76,9 +78,27 @@ export interface Overview {
   recentRuns: RunSummary[];
   heatmap: { shas: CommitInfo[]; hosts: HostRef[]; cells: HeatCell[] };
   topCategories: { category: Category; count: number }[];
-  topPaths: { path: string; hosts: number; count: number }[];
+  /** Static drift grouped into fact families over the scope's last 30 commits. */
+  drift: { window: CommitInfo[]; families: DriftFamily[] };
   hosts: HostSummary[];
   index: IndexStatus;
+}
+
+/** One fact family's drift in the window (see `factFamily`). */
+export interface DriftFamily {
+  family: string;
+  category: Category;
+  /** Distinct hosts with a change in this family. */
+  hosts: number;
+  /** Distinct members (list items / interfaces) that changed; 0 when the family has none. */
+  members: number;
+  changes: number;
+  /** Commits in the window with at least one change. */
+  commits: number;
+  /** Hosts changed per window commit, oldest → newest (aligned with `drift.window`). */
+  activity: number[];
+  /** Most recent change, as a concrete example. Values are JSON-encoded leaves. */
+  latest: HostRef & { path: string; op: ChangeOp; old?: string; new?: string; sha: string; ts: string };
 }
 
 export interface IndexStatus {
