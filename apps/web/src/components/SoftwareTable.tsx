@@ -14,11 +14,11 @@ import {
   ToolbarItem,
 } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
-import { PackageX, SearchX } from 'lucide-react';
+import { Minus, PackageX, Plus, SearchX } from 'lucide-react';
 import { useDeferredValue, useState } from 'react';
 import { useSoftware } from '../api/hooks';
 import { fullDateTime, num, shortDateTime } from '../lib/format';
-import { OpBadges, OpIcon } from './OpIcon';
+import { OP_LABEL, OpBadges } from './OpIcon';
 import { RevChip } from './RevChip';
 
 const OP: Partial<Record<RowStatus, ChangeOp>> = { added: 'add', removed: 'remove', changed: 'modify' };
@@ -38,13 +38,27 @@ function Versions({ vs }: { vs: PackageVersion[] }) {
   );
 }
 
+/**
+ * Right-aligned change marks in the name cell: + (added / has a current value), − (removed / had a
+ * previous value); a modified row shows both. Colors match the value text (green current, red previous).
+ */
+function ChangeMarks({ op }: { op: ChangeOp }) {
+  return (
+    <span className="fx-sw-marks" title={OP_LABEL[op]}>
+      {op !== 'remove' && <Plus size={12} aria-hidden data-op="add" />}
+      {op !== 'add' && <Minus size={12} aria-hidden data-op="remove" />}
+      <span className="fx-visually-hidden">{OP_LABEL[op]}</span>
+    </span>
+  );
+}
+
 /** Header help for the two per-service values (systemd terms, as reported by service_facts). */
 const STATE_HELP = 'Whether the service was running when facts were collected (running, stopped, inactive, failed…).';
 const BOOT_HELP =
   'Whether the service starts at boot (the unit file state): enabled = starts at boot, disabled = does not, ' +
   'static = only when another unit needs it, masked = cannot be started, generated/alias/indirect = set up by other units.';
 
-/** One service value cell. `changed` bolds it when this specific value differs between the revisions. */
+/** One service value cell ("—" when the service is absent at that revision). */
 function SvcValue({ v, present }: { v?: string; present: boolean }) {
   if (!present) return <span className="fx-subtle">—</span>;
   return <span>{v ?? 'unknown'}</span>;
@@ -204,8 +218,8 @@ export function SoftwareTable({ host, type, at, compare }: { host: HostRef; type
               const name = (
                 <Td dataLabel="Name" className="fx-mono">
                   <span className="fx-sw-name">
-                    {r.name}
-                    {op && <OpIcon op={op} size={12} />}
+                    <span>{r.name}</span>
+                    {op && <ChangeMarks op={op} />}
                   </span>
                 </Td>
               );
@@ -224,7 +238,7 @@ export function SoftwareTable({ host, type, at, compare }: { host: HostRef; type
                 );
               }
               const sv = r as ServiceRow;
-              // Bold only the value that actually changed (state vs. start-at-boot); added/removed rows change both.
+              // Color only the value that actually changed (state vs. start-at-boot); added/removed rows change both.
               const stateChanged = op !== undefined && (op !== 'modify' || sv.current?.state !== sv.previous?.state);
               const bootChanged = op !== undefined && (op !== 'modify' || sv.current?.status !== sv.previous?.status);
               return (

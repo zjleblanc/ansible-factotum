@@ -17,6 +17,12 @@
 ### Fixes
 - Build core before running test and typecheck ([3029487](https://github.com/zjleblanc/ansible-factotum/commit/3029487399086b4be443adcd9c22e6a504acc9a0))
 
+## 2026-12-09 — Clarify package and service change marks
+
+### Changed
+- Package and service tables: replace op icons with right-aligned +/− marks in the name cell; color current values green and previous values red using AA-safe `--fx-add-text` / `--fx-remove-text` tokens
+- Update the Factotum logo (`factotum.png`)
+
 ## 2026-12-09 — Add package and service comparison tables on host detail
 
 ### Added

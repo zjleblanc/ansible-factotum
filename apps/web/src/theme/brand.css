@@ -62,6 +62,10 @@
   --fx-add: var(--pf-t--global--color--status--success--default);
   --fx-remove: var(--pf-t--global--color--status--danger--default);
   --fx-modify: var(--pf-t--global--color--status--warning--default);
+  /* Text-safe add/remove for values on tinted cells (teal/purple washes in the package/service tables).
+   Light: green-60 4.9:1, red-orange-60 4.9:1 (brightest that passes AA; 50 is ~3:1). Dark: green-20 9.4:1, red-orange-20 6.9:1. */
+  --fx-add-text: light-dark(var(--pf-t--color--green--60), var(--pf-t--color--green--20));
+  --fx-remove-text: light-dark(var(--pf-t--color--red-orange--60), var(--pf-t--color--red-orange--20));
   --fx-add-bg: color-mix(in oklch, var(--fx-add) 10%, transparent);
   --fx-remove-bg: color-mix(in oklch, var(--fx-remove) 10%, transparent);
   --fx-modify-bg: color-mix(in oklch, var(--fx-modify) 8%, transparent);
@@ -172,14 +176,18 @@ code, .fx-mono { font-family: var(--fx-mono); }
 .fx-sw-table th.fx-sw-sub { font-weight: 400; color: var(--pf-t--global--text--color--subtle); }
 .fx-sw-table tbody tr:last-child td.fx-sw-start { border-end-start-radius: calc(var(--fx-radius) + var(--pf-t--global--spacer--xs)); }
 .fx-sw-table tbody tr:last-child td.fx-sw-end { border-end-end-radius: calc(var(--fx-radius) + var(--pf-t--global--spacer--xs)); }
-/* Values: changed rows color their revision values; for services only the value that changed. */
-.fx-sw-table tr[data-op] td.fx-mono.fx-sw-cur, .fx-sw-table tr[data-op] td.fx-sw-cur[data-changed] { color: var(--fx-series); font-weight: 600; }
-.fx-sw-table tr[data-op] td.fx-mono.fx-sw-prev, .fx-sw-table tr[data-op] td.fx-sw-prev[data-changed] { color: var(--fx-accent); }
+/* Values: changed rows color their revision values (current = add green, previous = remove red),
+   matching the +/− marks in the name cell; for services only the value that changed. */
+.fx-sw-table tr[data-op] td.fx-mono.fx-sw-cur, .fx-sw-table tr[data-op] td.fx-sw-cur[data-changed] { color: var(--fx-add-text); }
+.fx-sw-table tr[data-op] td.fx-mono.fx-sw-prev, .fx-sw-table tr[data-op] td.fx-sw-prev[data-changed] { color: var(--fx-remove-text); }
 .fx-sw-table tr:not([data-op]) td.fx-sw-prev { color: var(--pf-t--global--text--color--subtle); }
-.fx-sw-table tr[data-op] td:is(.fx-sw-cur, .fx-sw-prev) .fx-subtle { color: inherit; opacity: .75; }
+.fx-sw-table tr[data-op] td:is(.fx-sw-cur, .fx-sw-prev) .fx-subtle { color: inherit; }
 .fx-sw-head { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; }
 .fx-sw-when { font-weight: 400; white-space: nowrap; }
-.fx-sw-name { display: inline-flex; align-items: center; gap: .375rem; overflow-wrap: anywhere; }
+.fx-sw-name { display: flex; align-items: center; justify-content: space-between; gap: .375rem; overflow-wrap: anywhere; }
+.fx-sw-marks { display: inline-flex; flex: none; gap: .125rem; }
+.fx-sw-marks [data-op='add'] { color: var(--fx-add-text); }
+.fx-sw-marks [data-op='remove'] { color: var(--fx-remove-text); }
 .fx-sw-versions { display: grid; gap: .125rem; overflow-wrap: anywhere; }
 
 /* Diff list */
