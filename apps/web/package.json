@@ -1,6 +1,6 @@
 {
   "name": "@factotum/web",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@factotum/core": "0.0.1",
+    "@factotum/core": "0.0.2",
     "@patternfly/patternfly": "^6.7.0",
     "@patternfly/react-charts": "^8.7.0",
     "@patternfly/react-core": "^6.2.0",

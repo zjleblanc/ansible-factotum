@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.0.2](https://github.com/zjleblanc/ansible-factotum/releases/tag/v0.0.2) — 2026-12-09
+
+### Features
+- Add package and service comparison tables on host detail ([6fbf52e](https://github.com/zjleblanc/ansible-factotum/commit/6fbf52edecca3e61d903d9aae0471ac2cd4eeca6))
+
 ## [0.0.1](https://github.com/zjleblanc/ansible-factotum/releases/tag/v0.0.1) — 2026-12-09
 
 ### Features
