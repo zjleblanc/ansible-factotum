@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.0.1](https://github.com/zjleblanc/ansible-factotum/releases/tag/v0.0.1) — 2026-12-09
+
+### Features
+- Introduce ansible-factotum UI and index for estate fact drift ([055a5cb](https://github.com/zjleblanc/ansible-factotum/commit/055a5cba548c5eb071ceb5e56b91fd304cf99881))
+- Scope store by Organization and Inventory and add reference collector ([78f71d2](https://github.com/zjleblanc/ansible-factotum/commit/78f71d24a7d4645d79f1964d6568ec6a91209873))
+- Rank dashboard drift by fact family and surface last-run notes on hosts ([30a9b13](https://github.com/zjleblanc/ansible-factotum/commit/30a9b13dd6559c93481410003082bed6f99b90f2))
+- Make collector exclusions and static/dynamic split configurable per host ([889cc14](https://github.com/zjleblanc/ansible-factotum/commit/889cc14127e404347817eb76b34a1300b35e54cd))
+- Publish multi-arch GHCR images and automate versioned releases ([313358c](https://github.com/zjleblanc/ansible-factotum/commit/313358cdb3fda9e1b2a111dfb69471e6b9fccbe4))
+
+### Fixes
+- Build core before running test and typecheck ([3029487](https://github.com/zjleblanc/ansible-factotum/commit/3029487399086b4be443adcd9c22e6a504acc9a0))
+
 ## 2026-12-09 — Build core before test and typecheck
 
 ### Changed
