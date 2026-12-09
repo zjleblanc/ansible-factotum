@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-09 — Build core before test and typecheck
+
+### Changed
+- Root `test` and `typecheck` scripts build `@factotum/core` first so server and web always consume a current `dist/`
+
 ## 2026-12-09 — Publish multi-arch images and automate releases
 
 ### Added
