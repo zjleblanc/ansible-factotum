@@ -1,0 +1,44 @@
+# git-cliff configuration: CHANGELOG.md sections and GitHub Release notes from Conventional Commits.
+# Used by `npm run release` (scripts/release.mjs) and the release job in .github/workflows/publish-image.yml.
+# https://git-cliff.org/docs/configuration
+
+[changelog]
+# No header: release sections are prepended above the existing (hand-written) history.
+header = ""
+body = """
+{% if version -%}
+## [{{ version | trim_start_matches(pat="v") }}](https://github.com/zjleblanc/ansible-factotum/releases/tag/{{ version }}) — {{ timestamp | date(format="%Y-%m-%d") }}
+{% else -%}
+## Unreleased
+{% endif -%}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim | upper_first }}
+{% for commit in commits -%}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{% if commit.breaking %}**BREAKING** {% endif %}{{ commit.message | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/zjleblanc/ansible-factotum/commit/{{ commit.id }}))
+{% endfor %}
+{%- endfor %}
+
+"""
+trim = true
+footer = ""
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+protect_breaking_commits = true
+filter_commits = false
+tag_pattern = "v[0-9]+\\.[0-9]+\\.[0-9]+.*"
+sort_commits = "oldest"
+commit_parsers = [
+  { message = "^chore\\(release\\)", skip = true },
+  { message = "^chore\\(deps", skip = true },
+  { message = "^Merge ", skip = true },
+  { message = "^feat", group = "<!-- 0 -->Features" },
+  { message = "^fix", group = "<!-- 1 -->Fixes" },
+  { message = "^perf", group = "<!-- 2 -->Performance" },
+  { message = "^refactor", group = "<!-- 3 -->Refactors" },
+  { message = "^docs", group = "<!-- 4 -->Documentation" },
+  { body = ".*security", group = "<!-- 5 -->Security" },
+  { message = ".*", skip = true },
+]

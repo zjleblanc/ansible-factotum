@@ -10,6 +10,7 @@ npm workspaces monorepo. Node ≥ 24 (uses built-in `node:sqlite`).
 - Theme tokens live in `apps/web/src/theme/brand.css`. Use `--fx-*` app tokens and PatternFly `--pf-t--*` tokens; never hardcode colors in components.
 
 Commands: `npm run dev`, `npm test` (core + server vitest), `npm run typecheck`, `npm run build`, `npm start`.
+Releases: `npm run release -- X.Y.Z` bumps the workspace versions, prepends `CHANGELOG.md` (git-cliff, `cliff.toml`) and tags `vX.Y.Z`. Pushing the tag publishes `ghcr.io/zjleblanc/ansible-factotum` (`.github/workflows/publish-image.yml`). Commits must be Conventional Commits, because they drive the changelog.
 Copy `.env.example` to `.env` to point dev at `../ansible-factotum-store`.
 
 Conventions:

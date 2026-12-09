@@ -3,8 +3,9 @@ kind: Kustomization
 resources:
   - ../../base
 images:
+  # Published by .github/workflows/publish-image.yml. Pin a release (e.g. newTag: 0.2.0) for reproducible deploys.
   - name: factotum
-    newName: quay.io/your-org/factotum
+    newName: ghcr.io/zjleblanc/ansible-factotum
     newTag: latest
 patches:
   # MicroShift ships TopoLVM as the default storage class.

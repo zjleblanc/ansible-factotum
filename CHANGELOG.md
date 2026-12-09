@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-09 — Publish multi-arch images and automate releases
+
+### Added
+- GitHub Actions workflow that builds and publishes `ghcr.io/zjleblanc/ansible-factotum` for `linux/amd64` and `linux/arm64`, with SBOM and build provenance
+- Image tags: semver (`X.Y.Z`, `X.Y`, `X` from 1.0.0), `latest`, `edge`, and `sha-<short>`; prereleases publish only their exact version
+- `npm run release` (`scripts/release.mjs` + git-cliff/`cliff.toml`) to bump workspace versions, prepend `CHANGELOG.md`, commit, and tag — never pushes
+- README section covering image tags, build triggers, cutting a release, and GHCR settings
+
+### Changed
+- Containerfile build stage uses `--platform=$BUILDPLATFORM` so multi-arch builds compile JS once
+- MicroShift overlay default image is `ghcr.io/zjleblanc/ansible-factotum:latest`
+
 ## 2026-12-09 — Configurable collector exclusions and static/dynamic split
 
 ### Added

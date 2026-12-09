@@ -4,7 +4,9 @@ ARG NODE_BUILDER=registry.access.redhat.com/ubi9/nodejs-24:latest
 ARG NODE_RUNTIME=registry.access.redhat.com/ubi9/nodejs-24-minimal:latest
 
 # ---- build ----
-FROM ${NODE_BUILDER} AS build
+# Runs on the build host's architecture: the output is architecture-independent JS, so multi-arch
+# builds compile once and only the runtime stage runs per target platform.
+FROM --platform=$BUILDPLATFORM ${NODE_BUILDER} AS build
 USER 0
 WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./

@@ -138,13 +138,97 @@ Without `FACTOTUM_REPO_PATH`, the server manages its own partial clone of `FACTO
 
 Revisions accept `HEAD`, `HEAD~N`, a full sha, or a sha prefix. For `compare`, you can also use `prev`, `lastchange` or `none`.
 
+## Container image & releases
+
+Published images live at **`ghcr.io/zjleblanc/ansible-factotum`**. Each one is a multi-arch manifest for
+`linux/amd64` and `linux/arm64`, with SBOM and build provenance attached.
+
+| Tag | Points at |
+|---|---|
+| `X.Y.Z` | One release. Pin this in deployments |
+| `X.Y` | Latest patch of a minor release |
+| `X` | Latest release of a major version (published from `1.0.0` on) |
+| `latest` | Newest non-prerelease release |
+| `edge` | Tip of `main` |
+| `sha-<short>` | A specific `main` commit |
+
+Prereleases (`vX.Y.Z-rc.N`) publish only their exact version and never move `latest`.
+
+Verify an image was built by this repo's workflow:
+
+```sh
+gh attestation verify oci://ghcr.io/zjleblanc/ansible-factotum:X.Y.Z --owner zjleblanc
+```
+
+### What triggers a build
+
+The [Publish image](.github/workflows/publish-image.yml) workflow runs typecheck and tests, then builds:
+
+- **Push to `main`** that changes an image input: `apps/`, `packages/`, the root `package*.json`,
+  `tsconfig.base.json`, `Containerfile`, the ignore files, or the workflow itself. Publishes `edge` and `sha-<short>`.
+  Changes to `collector/`, `deploy/` or docs don't build.
+- **Tag `vX.Y.Z`**: always builds, publishes the semver tags, and creates a GitHub Release whose notes come from the commits.
+  The run fails if the tag doesn't match the version in the workspace `package.json` files.
+- **Pull request** that touches an image input: builds for amd64 only, to catch breakage. Nothing is pushed.
+- **Manual** run from the Actions tab (`workflow_dispatch`).
+
+### Cutting a release
+
+Versions follow [semver](https://semver.org), and commits follow [Conventional Commits](https://www.conventionalcommits.org)
+(enforced by the commit-msg hook in `.pre-commit-config.yaml`). Choose the bump from the commits since the last tag:
+
+- **Major**: a breaking change (`feat!:` or a `BREAKING CHANGE:` footer). While on `0.x`, bump the minor instead.
+- **Minor**: `feat:`.
+- **Patch**: only `fix:`, `perf:` and the like.
+
+```sh
+npm run release -- 0.2.0 --dry-run   # preview the version bump and changelog section
+npm run release -- 0.2.0             # bump versions, prepend CHANGELOG.md, commit, tag v0.2.0
+git push --follow-tags origin main   # the tag push publishes the image and the GitHub Release
+```
+
+`scripts/release.mjs` checks that you're on `main`, in sync with `origin/main`, with a clean tree, and that the version
+goes up. It refuses if there's nothing to release. It never pushes. The changelog section comes from
+[git-cliff](https://git-cliff.org) (`cliff.toml`); entries dated before versioning stay below it as history.
+The first release uses `npm run release -- 0.1.0 --initial`, because `0.1.0` is already the version in `package.json`.
+
+### GitHub secrets and settings
+
+**No repository secrets are required.** The workflow uses the built-in `GITHUB_TOKEN` and sets
+explicit `permissions` on each job:
+
+- `packages: write`: push to GHCR.
+- `id-token: write` and `attestations: write`: provenance.
+- `contents: write`: only in the release job, to create the GitHub Release.
+
+The repository's default workflow permission can stay at *read*. One-time settings:
+
+- **Package visibility:** GHCR creates the package as private on the first publish. Under *Your profile → Packages →
+  ansible-factotum → Package settings*, set visibility to **Public**, so clusters can pull without a pull secret.
+  Otherwise, create a pull secret with a `read:packages` token.
+- **Pre-existing package:** if `ghcr.io/zjleblanc/ansible-factotum` existed before this workflow, give this repository
+  **Write** access under that package's *Manage Actions access*.
+- **Tag protection:** if you later protect `v*` tags with a ruleset, allow your account to create them.
+
+### Moving to release-please later
+
+The manual-tag flow is designed to be swapped for [release-please](https://github.com/googleapis/release-please),
+which keeps an open release PR and tags when you merge it:
+
+1. Add `release-please-config.json` and `.release-please-manifest.json`, with the `node-workspace` plugin for the
+   three packages, plus a workflow running `googleapis/release-please-action`.
+2. Retire `scripts/release.mjs` and `cliff.toml`. release-please writes the version bumps and `CHANGELOG.md` itself.
+3. Keep `publish-image.yml`. It already builds on `v*` tags, with one catch: tags created with the default
+   `GITHUB_TOKEN` don't trigger other workflows. Either give release-please a GitHub App token or a fine-grained
+   PAT (`contents` and `pull-requests` write), stored as a secret such as `RELEASE_PLEASE_TOKEN`, or call this
+   workflow from the release workflow with `workflow_call`.
+
 ## Deploying to MicroShift
 
 ```sh
-podman build -f Containerfile -t quay.io/your-org/factotum:latest .
-podman push quay.io/your-org/factotum:latest
-# edit deploy/overlays/microshift/kustomization.yaml (image, route host)
+# set the image tag (pin a release, e.g. 0.2.0) and route host in deploy/overlays/microshift/kustomization.yaml
 oc apply -k deploy/overlays/microshift
+# or build your own image: podman build -f Containerfile -t <registry>/factotum:<tag> .
 # private store:
 oc -n factotum create secret generic factotum-git --from-literal=GIT_TOKEN=...
 ```
