@@ -9,7 +9,7 @@ A lightweight web UI for the inventory facts that Ansible commits to an
 It shows the current state of every host, drift in static facts, and an accurate,
 commit-backed history. You can explore it down to any individual fact.
 
-![Factotum dashboard: KPIs, drift heatmap of hosts × commits, and drift by category](docs/screenshot-dashboard.png)
+![Factotum dashboard: KPIs, drift heatmap of hosts × commits, and drift by category](.attachments/readme_cover_photo.png)
 
 - **Overview dashboard.** KPIs, a drift heatmap (hosts × commits), drift by category, hosts changed per run, the most-drifting facts, run notes, and a current-state host table.
 - **Inventory explorer.** An inventory → host → static/dynamic → fact tree that loads lazily. Change badges (+ added, − removed, ✎ modified) roll up to every ancestor. Includes search and a detail pane.
