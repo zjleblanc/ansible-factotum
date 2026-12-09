@@ -55,6 +55,11 @@ GPG-signed) commit per run. It is what feeds the demo store, and the starting po
 against your own inventory, from the CLI or as an AAP job template. The app only reads git, so any
 collector that writes this layout works.
 
+What it stores is configurable per run, group or host: exclusions, which facts count as drift (static) or
+state (dynamic), and whether package and service facts are collected. See
+[Configuring what is collected](collector/README.md#configuring-what-is-collected). The defaults reproduce the
+reference behaviour.
+
 ## Normalized data model
 
 The UI never diffs YAML line by line. `packages/core` turns each fact document into canonical leaf paths:

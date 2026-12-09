@@ -73,6 +73,95 @@ cadence you want history at; each run is one commit, which the app shows as one 
 
 Then point the app at the same repo (`FACTOTUM_REPO_URL`, see the top-level README).
 
+## Configuring what is collected
+
+With no settings, the collector behaves exactly as described above. You can tune three things:
+
+- **Exclusions:** facts that are never written to the store.
+- **Classification:** which facts are dynamic (state) and which are static (drift).
+- **Package and service collection:** each can be switched off.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `factotum_exclude_facts` | `[]` | Paths removed before anything is written. They appear in neither file. |
+| `factotum_dynamic_facts_extra` | `[]` | Paths added to the built-in dynamic list. |
+| `factotum_static_facts` | `[]` | Entries removed from the dynamic list, so those facts stay static and count as drift. Matches list entries exactly (e.g. `mounts.*.inode_total`). |
+| `factotum_dynamic_facts` | built-in list (see the playbook) | Replaces the whole dynamic list. Prefer `_extra` / `factotum_static_facts`, so you keep future additions to the defaults. |
+| `factotum_collect_packages` | `true` | `false` skips `package_facts`. The static file then has `packages: {}`. |
+| `factotum_collect_services` | `true` | `false` skips `service_facts`. The static file then has `services: {}`. |
+| `factotum_package_manager` | `auto` | Passed to `package_facts` as `manager` (e.g. `rpm`, `apt`). |
+
+### Static vs dynamic
+
+- **Static** (`<host>.static.yml`): configuration-like facts, plus packages and services. Every change here is recorded and shown as **drift**: in the run log, on the dashboard heatmap and in host history.
+- **Dynamic** (`<host>.dynamic.yml`): rewritten every run and never counted as drift. The app shows it as current **state** and extracts metrics from it (load, memory, mount usage).
+
+A fact that changes on most runs without anyone changing the host belongs in dynamic. The dashboard's "Changes most runs" tag points these out. A fact you want alerted on when it changes belongs in static. A fact that is only noise, such as interfaces a container runtime creates and removes, belongs in `factotum_exclude_facts`.
+
+### Path syntax
+
+Paths are relative to `ansible_facts` (no `ansible_` prefix) and dotted:
+
+| Pattern | Matches |
+|---|---|
+| `uptime_seconds` | A top-level fact |
+| `memory_mb.real.free` | A nested key |
+| `facter_*` | Keys by [fnmatch](https://docs.python.org/3/library/fnmatch.html) glob (`*`, `?`, `[abc]`), in any segment |
+| `mounts.*.inode_total` | `*` steps into every item of a list |
+| `interfaces.veth*` | When the last segment meets a list of strings, matching items are removed (exclusions only) |
+| `packages.kernel-devel*`, `services.user@*` | Package and service entries by name; both live under `ansible_facts` |
+
+Limitation: a segment can't contain a `.`, so you can't match IPv4 addresses inside `all_ipv4_addresses`.
+
+### Where to set them
+
+These are read per host, so you can set them anywhere Ansible takes variables. Most specific wins:
+
+- **Job template extra vars** (AAP) or `-e` on the command line: applies to the whole run.
+- **AAP inventory, group or host variables**, or `group_vars/` / `host_vars/`: applies to those hosts only. This is how you give one class of machines its own rules.
+- **A vars file**: `-e @factotum.yml`.
+
+The playbook deliberately doesn't define these names in its `vars:` block. Play vars outrank inventory vars, so defining them there would make group and host overrides impossible.
+
+### Examples
+
+OpenShift / Kubernetes nodes: ignore veth interfaces and link-local addresses the container runtime creates and removes (`group_vars/openshift_nodes.yml`, or the group's variables in AAP):
+
+```yaml
+factotum_exclude_facts:
+  - veth*                        # per-interface fact blocks
+  - interfaces.veth*             # names in the interface list
+  - all_ipv6_addresses.fe80:*
+  - locally_reachable_ips.ipv6.fe80:*
+```
+
+Treat inode totals as drift again. The built-in list classes them as state, because filesystems that allocate inodes on demand (XFS, tmpfs, overlay) grow them with usage:
+
+```yaml
+factotum_static_facts:
+  - mounts.*.inode_total
+```
+
+A job template that skips services, pins the package manager and adds a site-specific volatile fact:
+
+```yaml
+factotum_organization: Default
+factotum_collect_services: false
+factotum_package_manager: rpm
+factotum_dynamic_facts_extra:
+  - local.myapp.last_deploy
+```
+
+### Changing settings later
+
+The store only records what each run wrote, so a settings change shows up once as drift. On the first run after the change:
+
+- **Newly excluded or newly dynamic facts** show as removed from `.static.yml`.
+- **Facts moved back to static** show as added.
+- **Turning packages or services off** shows every entry as removed.
+
+After that run, history continues normally. Expect one large "drifted" commit when you roll out a change across an inventory.
+
 ## Fact store repository
 
 The collector clones `factotum_repo_branch` and checks that branch out. The branch has to already
@@ -174,7 +263,15 @@ file:
 | `factotum_repo_branch` | `main` | Must already exist. An empty repo has no branch to clone; seed it with one commit first |
 | `factotum_git_sign` | `true` | The run fails early if no GPG key is provided |
 | `factotum_become` | `true` | Set `false` for Windows hosts |
-| `factotum_dynamic_facts` | volatile facts | Dotted paths/globs routed to `.dynamic.yml` instead of `.static.yml` |
+| `factotum_exclude_facts` | `[]` | Never stored. See [Configuring what is collected](#configuring-what-is-collected) |
+| `factotum_dynamic_facts` | volatile facts | Dotted paths/globs routed to `.dynamic.yml` instead of `.static.yml` (replaces the built-in list) |
+| `factotum_dynamic_facts_extra` | `[]` | Added to the dynamic list |
+| `factotum_static_facts` | `[]` | Removed from the dynamic list (kept as drift) |
+| `factotum_collect_packages` / `factotum_collect_services` | `true` | Skip `package_facts` / `service_facts` |
+| `factotum_package_manager` | `auto` | `package_facts` manager |
 | `factotum_identity_keys` | `mount`, `device`, `name` | Kept on list items in `.dynamic.yml` so values stay attributable |
 | `factotum_sort_lists` | unordered fact lists | Scalar lists sorted for stable output |
+
+The collection settings (exclusions through `factotum_sort_lists`) are read per host, so inventory, group and host
+variables work as well as extra vars. The other variables are play vars: set them as extra vars.
 | `factotum_git_known_hosts` | GitHub's published host keys | Strict host key checking, no trust on first use |

@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-09 — Configurable collector exclusions and static/dynamic split
+
+### Added
+- Collector settings, all optional and read per host (extra vars, AAP inventory/group/host variables, `group_vars`/`host_vars`):
+  - `factotum_exclude_facts`: paths that are never stored
+  - `factotum_dynamic_facts_extra` / `factotum_static_facts`: add to or remove from the built-in dynamic list
+  - `factotum_collect_packages` / `factotum_collect_services`: skip package or service collection
+  - `factotum_package_manager`: the `package_facts` manager
+- Exclusion paths can remove matching items from lists of strings (e.g. `interfaces.veth*`, `all_ipv6_addresses.fe80:*`)
+- Collector README section "Configuring what is collected"
+
+### Changed
+- `mounts.*.inode_total` is now a dynamic fact: filesystems that allocate inodes on demand grow it with usage. Set `factotum_static_facts: [mounts.*.inode_total]` to keep it as drift
+- `factotum_dynamic_facts`, `factotum_identity_keys` and `factotum_sort_lists` keep their meaning and extra-var overrides, but are no longer play vars, so inventory variables can set them too
+
+## 2026-12-09 — Rank dashboard drift by fact family
+
+### Changed
+- Dashboard: "Most-Drifting Facts" groups leaf paths into fact families, with spread, an activity strip, a pattern tag and the latest change
+- Run notes moved from the dashboard to the host page
+
 ## 2026-12-08 — Scope store and UI by Organization → Inventory
 
 ### Added

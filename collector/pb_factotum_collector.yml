@@ -6,6 +6,9 @@
 #   facts/<org>/<inventory>/<inventory_hostname>.dynamic.yml  - volatile facts (uptime, free space, ...)
 #   runs/<org>/<inventory>/<timestamp>[-job<id>].json  - run log: attempted / successful / failed /
 #     drifted hosts, plus per-host notes when package or service facts could not be collected
+#
+# What is collected, excluded, and classed as static (drift) or dynamic (state) is configurable from
+# extra vars, inventory/group/host vars or a vars file - see "Configuring what is collected" in README.md.
 ---
 - name: Collect facts into factotum store
   hosts: "{{ ansible_limit | default('factotum') }}"
@@ -33,9 +36,16 @@
     factotum_inventory: "{{ awx_inventory_name | default(tower_inventory_name) | default('') }}"
     factotum_inventory_id: "{{ awx_inventory_id | default(tower_inventory_id) | default('') }}"
 
+    # ---- Collection settings -------------------------------------------------------------------
+    # The user-facing names (factotum_exclude_facts, factotum_dynamic_facts, factotum_dynamic_facts_extra,
+    # factotum_static_facts, factotum_identity_keys, factotum_sort_lists, factotum_collect_packages,
+    # factotum_collect_services, factotum_package_manager) are deliberately NOT defined here: play vars
+    # outrank inventory vars, so defining them would make group_vars/host_vars overrides impossible.
+    # Built-in defaults live under _factotum_*_default and the effective per-host values below.
+
     # Facts that change on every run without representing drift (dotted paths, globs allowed).
     # Matches go to <host>.dynamic.yml; everything else lands in <host>.static.yml.
-    factotum_dynamic_facts:
+    _factotum_dynamic_facts_default:
       - date_time
       - uptime_seconds
       - loadavg
@@ -52,7 +62,6 @@
       - mounts.*.block_used
       - mounts.*.inode_available
       - mounts.*.inode_used
-      # Filesystems that allocate inodes on demand (XFS, tmpfs, overlay) grow inode_total with usage.
       - mounts.*.inode_total
       - lvm.vgs.*.free_g
       - lvm.pvs.*.free_g
@@ -71,11 +80,11 @@
       - ohai_idletime*
       - ohai_memory
       - ohai_load
-    factotum_identity_keys:
+    _factotum_identity_keys_default:
       - mount
       - device
       - name
-    factotum_sort_lists:
+    _factotum_sort_lists_default:
       - interfaces
       - all_ipv4_addresses
       - all_ipv6_addresses
@@ -84,12 +93,25 @@
       - devices.*.holders
       - device_links.*.*
 
+    # Effective settings for this host.
+    _factotum_exclude: "{{ factotum_exclude_facts | default([]) }}"
+    _factotum_dynamic: >-
+      {{ ((factotum_dynamic_facts | default(_factotum_dynamic_facts_default))
+          + (factotum_dynamic_facts_extra | default([])))
+         | difference(factotum_static_facts | default([])) }}
+    _factotum_identity_keys: "{{ factotum_identity_keys | default(_factotum_identity_keys_default) }}"
+    _factotum_sort_lists: "{{ factotum_sort_lists | default(_factotum_sort_lists_default) }}"
+    # ansible_facts with exclusions removed (packages/services included), shared by both documents.
+    # Without exclusions this is ansible_facts itself, so the default output is unchanged.
+    _factotum_facts: >-
+      {{ (ansible_facts | factotum_normalize(exclude=_factotum_exclude)) if _factotum_exclude else ansible_facts }}
+
     factotum_static:
       schema_version: "{{ factotum_schema_version }}"
       inventory_hostname: "{{ inventory_hostname }}"
-      facts: "{{ ansible_facts | factotum_normalize(exclude=factotum_dynamic_facts + ['packages', 'services'], sort_lists=factotum_sort_lists) }}"
-      packages: "{{ (_pkg_result.ansible_facts is defined) | ternary(ansible_facts.packages | default({}), {}) | factotum_normalize }}"
-      services: "{{ (_svc_result.ansible_facts is defined) | ternary(ansible_facts.services | default({}), {}) | factotum_normalize }}"
+      facts: "{{ _factotum_facts | factotum_normalize(exclude=_factotum_dynamic + ['packages', 'services'], sort_lists=_factotum_sort_lists) }}"
+      packages: "{{ (_pkg_result.ansible_facts is defined) | ternary(_factotum_facts.packages | default({}), {}) | factotum_normalize }}"
+      services: "{{ (_svc_result.ansible_facts is defined) | ternary(_factotum_facts.services | default({}), {}) | factotum_normalize }}"
     factotum_dynamic:
       schema_version: "{{ factotum_schema_version }}"
       inventory_hostname: "{{ inventory_hostname }}"
@@ -97,8 +119,8 @@
       collected_at: "{{ factotum_run_ts }}"
       collection_errors: "{{ factotum_notes | default([]) }}"
       facts: >-
-        {{ ansible_facts | factotum_select(include=factotum_dynamic_facts, identity_keys=factotum_identity_keys)
-           | factotum_normalize(sort_lists=factotum_sort_lists) }}
+        {{ _factotum_facts | factotum_select(include=_factotum_dynamic, identity_keys=_factotum_identity_keys)
+           | factotum_normalize(sort_lists=_factotum_sort_lists) }}
     # Written to facts/<org>/<inventory>/_meta.yml. Ids fall back to what the store already records.
     factotum_scope_meta:
       schema_version: "{{ factotum_schema_version }}"
@@ -150,9 +172,10 @@
     - name: Gather package facts
       when:
         - factotum_ok
+        - factotum_collect_packages | default(true) | bool
         - ansible_facts.os_family != 'Windows'
       ansible.builtin.package_facts:
-        manager: auto
+        manager: "{{ factotum_package_manager | default('auto') }}"
       register: r_packages
       failed_when: false
       ignore_unreachable: true
@@ -160,6 +183,7 @@
     - name: Gather service facts
       when:
         - factotum_ok
+        - factotum_collect_services | default(true) | bool
         - ansible_facts.os_family != 'Windows'
       ansible.builtin.service_facts:
       register: r_services

@@ -18,7 +18,9 @@ def _sort_key(item):
 
 def _prune(data, parts):
     """Remove the key(s) matching a dotted path. Segments support fnmatch globs;
-    '*' also iterates over list items (e.g. 'mounts.*.size_available')."""
+    '*' also iterates over list items (e.g. 'mounts.*.size_available'). A final
+    segment other than '*' on a list removes the matching scalar items
+    (e.g. 'interfaces.veth*', 'all_ipv6_addresses.fe80:*')."""
     if not parts:
         return
     head, rest = parts[0], parts[1:]
@@ -31,6 +33,8 @@ def _prune(data, parts):
     elif isinstance(data, list) and head == '*' and rest:
         for item in data:
             _prune(item, rest)
+    elif isinstance(data, list) and head != '*' and not rest:
+        data[:] = [i for i in data if isinstance(i, (dict, list)) or not fnmatch.fnmatchcase(str(i), head)]
 
 
 _MISSING = object()
