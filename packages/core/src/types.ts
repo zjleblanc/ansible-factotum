@@ -102,6 +102,49 @@ export interface DriftFamily {
   latest: HostRef & { path: string; op: ChangeOp; old?: string; new?: string; sha: string; ts: string };
 }
 
+/** A commit as shown in the host page's revision pickers. */
+export interface CommitRef {
+  sha: string;
+  ts: string;
+  runId: string | null;
+}
+
+/**
+ * `GET /api/hosts/:org/:inventory/:host/resolve?kind&at&compare`: the commits a Current / Previous
+ * selection (including symbolic `HEAD`, `lastchange`, `prev`) resolves to. `compare` is null with
+ * `compare=none`, when omitted, or when there is no earlier state.
+ */
+export interface ResolvedRevs {
+  at: CommitRef;
+  compare: CommitRef | null;
+}
+
+/** One choice in a host's Current / Previous revision pickers. */
+export interface HostCommit {
+  sha: string;
+  ts: string;
+  runId: string | null;
+  message: string;
+  /** This host's facts (of the requested kind) changed in this commit. */
+  hostChanged: boolean;
+  /**
+   * Differences between this commit's state and the chosen Current revision's, in the view's units
+   * (package/service rows with `category`, changed facts otherwise). null = Current has no facts.
+   */
+  count: number | null;
+}
+
+/**
+ * `GET /api/hosts/:org/:inventory/:host/commits?role=at|compare&current&kind&category&changes&q&cursor&limit`:
+ * commits of the host's inventory since its first collection, newest first, counted against `current`.
+ * `role=compare` lists only commits older than `current`; `changes=1` keeps only commits where the host
+ * changed and whose state differs from Current.
+ */
+export interface HostCommits {
+  commits: HostCommit[];
+  nextCursor: string | null;
+}
+
 /** `GET /api/hosts/:org/:inventory/:host/software?type&at&compare`. */
 export interface SoftwareResponse extends HostRef {
   type: SoftwareType;

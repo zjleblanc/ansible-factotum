@@ -12,12 +12,12 @@ const LIMIT = 300;
 
 function NodeName({ v, selected }: { v: FactNodeView; selected?: boolean }) {
   return (
-    <span className="fx-tree-name" data-op={v.op} data-path={v.path} data-selected={selected || undefined}>
+    <span className="fx-tree-name" data-op={v.op} data-kind={v.kind} data-path={v.path} data-selected={selected || undefined}>
       <span className="fx-label">{v.label}</span>
       {v.kind === 'leaf' ? (
         <span className="fx-leaf-value">{formatValue(v.value ?? v.before)}</span>
       ) : (
-        <span className="fx-subtle fx-num" style={{ fontSize: 'var(--pf-t--global--font--size--xs)' }}>
+        <span className="fx-subtle fx-num fx-tree-count" style={{ fontSize: 'var(--pf-t--global--font--size--xs)' }}>
           {v.childCount}
         </span>
       )}
@@ -59,6 +59,9 @@ function revealInContainer(el: Element, smooth: boolean) {
  * Lazily loaded, merged before/after fact tree. Each branch fetches its children
  * on first expand; counts of added/removed/modified leaves roll up to every ancestor.
  */
+/** PatternFly tree badge wrapper without its own pill (see .fx-badge-bare). */
+const BARE_BADGE = { isRead: true, className: 'fx-badge-bare' };
+
 export function FactTree({ host, kind, at, compare, changedOnly, selectedPath, onSelect, active = true }: FactTreeProps) {
   const qc = useQueryClient();
   const base: Omit<TreeArgs, 'path'> = { host, kind, at, compare, changedOnly };
@@ -133,6 +136,8 @@ export function FactTree({ host, kind, at, compare, changedOnly, selectedPath, o
         icon: v.kind === 'branch' ? v.container === 'list' ? <List size={14} aria-hidden /> : <Braces size={14} aria-hidden /> : undefined,
         hasBadge: v.op !== undefined && v.kind === 'branch',
         customBadgeContent: v.kind === 'branch' ? <OpBadges counts={v.counts} /> : undefined,
+        // The op badges carry their own pills; drop PatternFly's badge pill around the group.
+        badgeProps: BARE_BADGE,
         defaultExpanded: expanded.has(v.path),
       };
       if (v.kind === 'branch') {

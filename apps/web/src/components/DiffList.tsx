@@ -1,9 +1,9 @@
 import { CATEGORY_LABELS, type Category, type Change, type ChangeOp } from '@factotum/core';
-import { EmptyState, EmptyStateBody, SearchInput, ToggleGroup, ToggleGroupItem } from '@patternfly/react-core';
+import { EmptyState, EmptyStateBody, SearchInput } from '@patternfly/react-core';
 import { CircleCheck } from 'lucide-react';
-import { useDeferredValue, useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { OP_LABEL, OpBadges, OpIcon } from './OpIcon';
+import { OpBadges, OpIcon } from './OpIcon';
 import { ValueDiff } from './ValueDiff';
 
 const PAGE = 400;
@@ -12,11 +12,33 @@ const PAGE = 400;
  * Grouped, filterable list of normalized changes. Long lists stay cheap via
  * content-visibility on rows and a render cap per group.
  */
-export function DiffList({ changes, pathHref }: { changes: Change[]; pathHref?: (c: Change) => string }) {
+export function DiffList({
+  changes,
+  pathHref,
+  leading,
+}: {
+  changes: Change[];
+  pathHref?: (c: Change) => string;
+  /** Controls at the start of the filter row (e.g. the static / dynamic toggle). */
+  leading?: ReactNode;
+}) {
   const [ops, setOps] = useState<Set<ChangeOp>>(new Set(['add', 'remove', 'modify']));
   const [q, setQ] = useState('');
   const dq = useDeferredValue(q.toLowerCase());
   const [limits, setLimits] = useState<Record<string, number>>({});
+
+  const totals = useMemo(() => {
+    const t = { add: 0, remove: 0, modify: 0 };
+    for (const c of changes) t[c.op]++;
+    return t;
+  }, [changes]);
+  const toggleOp = (op: ChangeOp) =>
+    setOps((s) => {
+      const n = new Set(s);
+      if (n.has(op)) n.delete(op);
+      else n.add(op);
+      return n;
+    });
 
   const groups = useMemo(() => {
     const g = new Map<Category, Change[]>();
@@ -30,44 +52,29 @@ export function DiffList({ changes, pathHref }: { changes: Change[]; pathHref?: 
     return [...g.entries()].sort((a, b) => b[1].length - a[1].length);
   }, [changes, ops, dq]);
 
-  if (!changes.length) {
-    return (
-      <EmptyState titleText="No changes" icon={() => <CircleCheck aria-hidden />} headingLevel="h3" variant="sm">
-        <EmptyStateBody>These revisions are identical after normalization (list reorders are ignored).</EmptyStateBody>
-      </EmptyState>
-    );
-  }
-
   return (
     <div>
-      <div className="fx-row" style={{ marginBlockEnd: '.75rem' }}>
-        <ToggleGroup aria-label="Filter by change type">
-          {(['add', 'remove', 'modify'] as const).map((op) => (
-            <ToggleGroupItem
-              key={op}
-              icon={<OpIcon op={op} size={12} />}
-              text={`${OP_LABEL[op]} (${changes.filter((c) => c.op === op).length})`}
-              isSelected={ops.has(op)}
-              onChange={() =>
-                setOps((s) => {
-                  const n = new Set(s);
-                  if (n.has(op)) n.delete(op);
-                  else n.add(op);
-                  return n;
-                })
-              }
-            />
-          ))}
-        </ToggleGroup>
+      <div className="fx-row" style={{ marginBlockEnd: '.75rem', gap: 'var(--pf-t--global--spacer--lg)' }}>
+        {leading}
+        <OpBadges counts={totals} active={ops} onToggle={toggleOp} />
         <SearchInput
           aria-label="Filter changes by path or value"
-          placeholder="Filter path or value"
+          placeholder="path or value"
           value={q}
           onChange={(_e, v) => setQ(v)}
           onClear={() => setQ('')}
-          style={{ minInlineSize: '16rem' }}
+          // Same row as the kind toggle and change-type badges: grow into the remaining space, wrap only when narrow.
+          style={{ flex: '1 1 16rem', inlineSize: 'auto', minInlineSize: '12rem', maxInlineSize: '32rem' }}
         />
       </div>
+      {changes.length > 0 && groups.length === 0 && (
+        <p className="fx-subtle">No changes match. Click a muted badge to show that change type again{q ? ', or clear the filter' : ''}.</p>
+      )}
+      {!changes.length && (
+        <EmptyState titleText="No changes" icon={() => <CircleCheck aria-hidden />} headingLevel="h3" variant="sm">
+          <EmptyStateBody>These revisions are identical after normalization (list reorders are ignored).</EmptyStateBody>
+        </EmptyState>
+      )}
       {groups.map(([cat, list]) => {
         const counts = { add: 0, remove: 0, modify: 0 };
         for (const c of list) counts[c.op]++;

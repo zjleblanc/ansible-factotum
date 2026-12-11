@@ -10,7 +10,7 @@ import {
 } from '@factotum/core';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { blobAt, hostsAt, isPinned, parseKind, previousCommit, resolveRev, type Ctx } from '../context.js';
+import { blobAt, diffBlobs, hostsAt, isPinned, parseKind, resolveCompare, resolveRev, type Ctx } from '../context.js';
 import { resolveHost, resolveScope } from '../scope.js';
 
 export function factRoutes(ctx: Ctx) {
@@ -23,21 +23,14 @@ export function factRoutes(ctx: Ctx) {
     const { host } = ref;
     const kind = parseKind(c.req.query('kind'));
     const to = resolveRev(db, c.req.query('to'));
-    const fromQ = c.req.query('from');
-    const from = fromQ ? resolveRev(db, fromQ) : previousCommit(db, to.seq);
-    const a = from ? blobAt(db, scopeId, host, kind, from.seq) : null;
+    // `from`: prev (default) | lastchange | none | any revision; same choices as the host tree's `compare`.
+    const fromQ = c.req.query('from') || 'prev';
     const b = blobAt(db, scopeId, host, kind, to.seq);
+    const cmp = resolveCompare(db, scopeId, host, kind, to, fromQ);
+    const a = fromQ === 'none' ? b : cmp.cmpBlob;
 
-    let changes: Change[];
     const key = [a ?? '-', b ?? '-'] as const;
-    const cached = db.prepare('SELECT body FROM diff_cache WHERE blob_a = ? AND blob_b = ?').get(...key) as
-      | { body: string }
-      | undefined;
-    if (cached) changes = JSON.parse(cached.body);
-    else {
-      changes = a === b ? [] : await docs.diff(a, b);
-      db.prepare('INSERT OR REPLACE INTO diff_cache(blob_a, blob_b, body) VALUES (?, ?, ?)').run(key[0], key[1], JSON.stringify(changes));
-    }
+    const changes = await diffBlobs(ctx, a, b);
     const category = c.req.query('category');
     const filtered = category ? changes.filter((x) => x.category === category) : changes;
     if (isPinned(c.req.query('to')) && isPinned(fromQ)) c.header('Cache-Control', 'public, max-age=31536000, immutable');
@@ -45,7 +38,7 @@ export function factRoutes(ctx: Ctx) {
     return c.json<DiffResponse>({
       ...ref,
       kind,
-      from: from?.sha ?? null,
+      from: cmp.cmpSha,
       to: to.sha,
       summary: summarize(changes),
       changes: filtered,

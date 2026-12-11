@@ -49,6 +49,13 @@
   /* Single data series: teal-60 on light (5.3:1), teal-40 on dark (7.5:1). */
   --fx-series: light-dark(#147878, #63bdbd);
   --fx-series-wash: color-mix(in oklch, var(--fx-series) 12%, transparent);
+  /* Revision roles (rule): anything that stands for one side of a comparison (pickers, sha chips,
+     table columns, menus) uses --fx-current (teal) for Current and --fx-previous (purple) for Previous.
+     Green/red +/- change marks are separate (--fx-add-text / --fx-remove-text). */
+  --fx-current: var(--fx-series);
+  --fx-current-wash: var(--fx-series-wash);
+  --fx-previous: var(--fx-accent);
+  --fx-previous-wash: var(--fx-accent-subtle);
   /* Sequential drift magnitude, low → high. Light: teal 40→80. Dark: teal 60→20 (anchor flips). */
   --fx-seq-1: light-dark(#63bdbd, #147878);
   --fx-seq-2: light-dark(#37a3a3, #37a3a3);
@@ -168,10 +175,10 @@ code, .fx-mono { font-family: var(--fx-mono); }
 .fx-sw-table tr, .fx-sw-table thead tr { border-block-end: 0; }
 .fx-sw-table .fx-sw-start { border-inline-start: var(--pf-t--global--spacer--xs) solid transparent; background-clip: padding-box; }
 .fx-sw-table .fx-sw-end { border-inline-end: var(--pf-t--global--spacer--xs) solid transparent; background-clip: padding-box; }
-.fx-sw-table .fx-sw-cur { background-color: var(--fx-series-wash); }
-.fx-sw-table .fx-sw-prev { background-color: var(--fx-accent-subtle); }
-.fx-sw-table th.fx-sw-cur { color: var(--fx-series); }
-.fx-sw-table th.fx-sw-prev { color: var(--fx-accent); }
+.fx-sw-table .fx-sw-cur { background-color: var(--fx-current-wash); }
+.fx-sw-table .fx-sw-prev { background-color: var(--fx-previous-wash); }
+.fx-sw-table th.fx-sw-cur { color: var(--fx-current); }
+.fx-sw-table th.fx-sw-prev { color: var(--fx-previous); }
 .fx-sw-table th.fx-sw-top { border-start-start-radius: calc(var(--fx-radius) + var(--pf-t--global--spacer--xs)); border-start-end-radius: calc(var(--fx-radius) + var(--pf-t--global--spacer--xs)); }
 .fx-sw-table th.fx-sw-sub { font-weight: 400; color: var(--pf-t--global--text--color--subtle); }
 .fx-sw-table tbody tr:last-child td.fx-sw-start { border-end-start-radius: calc(var(--fx-radius) + var(--pf-t--global--spacer--xs)); }
@@ -218,16 +225,34 @@ code, .fx-mono { font-family: var(--fx-mono); }
 
 /* Tree */
 .fx-tree-badges { display: inline-flex; gap: .25rem; margin-inline-start: .5rem; font-family: var(--fx-mono); font-size: var(--pf-t--global--font--size--xs); }
-.fx-tree-badges span { display: inline-flex; align-items: center; gap: 2px; padding: 0 .375rem; border-radius: 999px; }
-.fx-tree-badges [data-op='add'] { background: var(--fx-add-bg); }
-.fx-tree-badges [data-op='remove'] { background: var(--fx-remove-bg); }
-.fx-tree-badges [data-op='modify'] { background: var(--fx-modify-bg); }
+.fx-tree-badges > :is(span, button) { display: inline-flex; align-items: center; gap: 2px; padding: 0 .375rem; border-radius: 999px; }
+/* Change-type filter (Changes tab): the count badges are toggles. Shown = the op tint; hidden = muted. */
+.fx-op-filter { margin-inline-start: 0; font-size: var(--pf-t--global--font--size--sm); }
+.fx-op-filter > button { font: inherit; color: inherit; border: 1px solid transparent; padding: .125rem .5rem; cursor: pointer; }
+.fx-op-filter > button[aria-pressed='false'] { background: transparent; border-color: var(--pf-t--global--border--color--default); color: var(--pf-t--global--text--color--disabled); }
+.fx-op-filter > button:focus-visible { outline: 2px solid var(--pf-t--global--border--color--clicked); outline-offset: 1px; }
+/* Op count badges: a stronger tint than the diff rows so the hue reads at badge size. */
+.fx-tree-badges [data-op='add'] { background: color-mix(in oklch, var(--fx-add) 24%, transparent); }
+.fx-tree-badges [data-op='remove'] { background: color-mix(in oklch, var(--fx-remove) 24%, transparent); }
+.fx-tree-badges [data-op='modify'] { background: color-mix(in oklch, var(--fx-modify) 22%, transparent); }
+/* Tree: no PatternFly badge pill around the group of op badges (two classes beat PF's root definitions). */
+.fx-badge-bare.pf-v6-c-badge {
+  --pf-v6-c-badge--m-read--BackgroundColor: transparent;
+  --pf-v6-c-badge--m-read--BorderColor: transparent;
+  --pf-v6-c-badge--BorderWidth: 0;
+  --pf-v6-c-badge--PaddingInlineStart: 0;
+  --pf-v6-c-badge--PaddingInlineEnd: 0;
+  --pf-v6-c-badge--MinWidth: 0;
+}
+.fx-badge-bare .fx-tree-badges { margin-inline-start: 0; }
 .fx-tree-name { display: inline-flex; align-items: baseline; gap: .5rem; min-inline-size: 0; }
 .fx-tree-name .fx-label { font-family: var(--fx-mono); }
 .fx-tree-name .fx-leaf-value { font-family: var(--fx-mono); color: var(--pf-t--global--text--color--subtle); max-inline-size: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fx-tree-name[data-op='add'] .fx-label { text-decoration: underline; text-decoration-color: var(--fx-add); text-decoration-thickness: 2px; }
 .fx-tree-name[data-op='remove'] .fx-label { text-decoration: line-through; text-decoration-color: var(--fx-remove); }
-.fx-tree-name[data-op='modify'] .fx-label { text-decoration: underline wavy; text-decoration-color: var(--fx-modify); }
+/* Modified: a modified section marks its child count, a modified leaf its name. */
+.fx-tree-name[data-op='modify'][data-kind='leaf'] .fx-label,
+.fx-tree-name[data-op='modify'][data-kind='branch'] .fx-tree-count { text-decoration: underline wavy; text-decoration-color: var(--fx-modify); }
 .fx-tree-name[data-selected] .fx-label { background: var(--fx-series-wash); outline: 1px solid var(--fx-series); border-radius: 2px; }
 .fx-tree-scroll { max-block-size: 70vh; overflow: auto; scrollbar-gutter: stable; }
 .fx-tree-scroll .pf-v6-c-tree-view__node { content-visibility: auto; contain-intrinsic-size: auto 2.25rem; }
@@ -279,15 +304,82 @@ code, .fx-mono { font-family: var(--fx-mono); }
   --pf-v6-c-button--m-secondary--m-clicked--Color: var(--fx-accent-hover);
   --pf-v6-c-button--m-secondary--m-clicked--BorderColor: var(--fx-accent-hover);
 }
-/* Revision chips: "at" (current) is teal, "base" (compared-to) is purple. */
+/* Revision chips: "at" = Current (teal), "base" = Previous (purple). */
 .fx-rev { display: inline-flex; align-items: center; gap: .25rem; padding: 0 .5rem; border-radius: 999px; font-family: var(--fx-mono); font-size: var(--pf-t--global--font--size--sm); border: 1px solid currentColor; }
-.fx-rev[data-role='at'] { color: var(--fx-series); background: var(--fx-series-wash); }
-.fx-rev[data-role='base'] { color: var(--fx-accent); background: var(--fx-accent-subtle); }
+.fx-rev[data-role='at'] { color: var(--fx-current); background: var(--fx-current-wash); }
+.fx-rev[data-role='base'] { color: var(--fx-previous); background: var(--fx-previous-wash); }
 .fx-rev svg { flex: none; }
-/* Compare picker toggle carries the accent so the baseline reads at a glance. */
-.fx-picker-base.pf-v6-c-menu-toggle { --pf-v6-c-menu-toggle--BorderColor: var(--fx-accent); --pf-v6-c-menu-toggle__icon--Color: var(--fx-accent); }
-.fx-picker-base .pf-v6-c-menu-toggle__icon { color: var(--fx-accent); }
-.fx-picker-at .pf-v6-c-menu-toggle__icon { color: var(--fx-series); }
+/* Revision controls take their side's color: Current picker teal; Previous picker, Most recent drift and its menu purple. */
+.fx-picker-at.pf-v6-c-menu-toggle { --fx-rev-role: var(--fx-current); }
+.fx-picker-base.pf-v6-c-menu-toggle { --fx-rev-role: var(--fx-previous); }
+.fx-picker-at.pf-v6-c-menu-toggle,
+.fx-picker-base.pf-v6-c-menu-toggle {
+  --pf-v6-c-menu-toggle--BorderColor: var(--fx-rev-role);
+  --pf-v6-c-menu-toggle--hover--BorderColor: var(--fx-rev-role);
+  --pf-v6-c-menu-toggle--expanded--BorderColor: var(--fx-rev-role);
+  --pf-v6-c-menu-toggle__icon--Color: var(--fx-rev-role);
+}
+:is(.fx-picker-at, .fx-picker-base) .pf-v6-c-menu-toggle__icon { color: var(--fx-rev-role); }
+.fx-rev-menu-current.pf-v6-c-menu { --pf-v6-c-menu__item-select-icon--Color: var(--fx-current); --pf-v6-c-menu__item--m-selected__item-select-icon--Color: var(--fx-current); }
+.fx-rev-menu-previous.pf-v6-c-menu { --pf-v6-c-menu__item-select-icon--Color: var(--fx-previous); --pf-v6-c-menu__item--m-selected__item-select-icon--Color: var(--fx-previous); }
+/* Two classes: PatternFly's component CSS loads after this file (lazy pages) and defines these on the root. */
+.fx-rev-btn.pf-v6-c-toggle-group {
+  --pf-v6-c-toggle-group__button--m-selected--BackgroundColor: var(--fx-previous-wash);
+  --pf-v6-c-toggle-group__button--m-selected--Color: var(--pf-t--global--text--color--regular);
+  --pf-v6-c-toggle-group__button--m-selected--before--BorderColor: var(--fx-previous);
+  --pf-v6-c-toggle-group__button--m-selected--after--BorderColor: var(--fx-previous);
+  --pf-v6-c-toggle-group__button--m-selected--selected--before--BorderInlineStartColor: var(--fx-previous);
+  /* Same border width as the commit selects (menu toggles at rest), selected or not */
+  --pf-v6-c-toggle-group__button--m-selected--after--BorderWidth: var(--pf-t--global--border--width--control--default);
+  /* Hover previews the Previous role instead of PatternFly's teal */
+  --pf-v6-c-toggle-group__button--hover--BackgroundColor: var(--fx-previous-wash);
+  --pf-v6-c-toggle-group__button--hover--Color: var(--pf-t--global--text--color--regular);
+  --pf-v6-c-toggle-group__button--hover--before--BorderColor: var(--fx-previous);
+  --pf-v6-c-toggle-group__icon--hover--Color: var(--pf-t--global--text--color--regular);
+}
+/* Revision pickers: label above the control; toggle shows the commit with an optional hint underneath */
+.fx-picker-field { display: grid; gap: .25rem; justify-items: start; }
+.fx-picker-label { font-size: var(--pf-t--global--font--size--sm); font-weight: var(--pf-t--global--font--weight--body--bold); color: var(--pf-t--global--text--color--subtle); }
+.fx-rev-toggle { display: inline-grid; text-align: start; line-height: 1.25; }
+.fx-rev-hint { font-size: var(--pf-t--global--font--size--xs); color: var(--pf-t--global--text--color--subtle); }
+.fx-rev-toolbar .pf-v6-c-toolbar__content-section { align-items: flex-end; }
+/* Commit menu: search with the drift filter to its right; the filter icon is lit (Previous purple) while active */
+.fx-rev-search { display: flex; align-items: center; gap: .25rem; }
+.fx-rev-search > .pf-v6-c-search-input { flex: 1; }
+.fx-rev-filter.pf-v6-c-button { --fx-rev-filter-color: var(--pf-t--global--text--color--placeholder); }
+.fx-rev-filter.pf-v6-c-button[aria-pressed='true'] { --fx-rev-filter-color: var(--fx-previous); }
+.fx-rev-filter.pf-v6-c-button,
+.fx-rev-filter.pf-v6-c-button:hover,
+.fx-rev-filter.pf-v6-c-button:focus {
+  --pf-v6-c-button--m-plain--Color: var(--fx-rev-filter-color);
+  --pf-v6-c-button--m-plain__icon--Color: var(--fx-rev-filter-color);
+  --pf-v6-c-button--m-plain--hover--Color: var(--fx-rev-filter-color);
+  --pf-v6-c-button--m-plain--m-clicked--Color: var(--fx-rev-filter-color);
+  /* Icon only: no hover / focus / pressed background */
+  --pf-v6-c-button--m-plain--BackgroundColor: transparent;
+  --pf-v6-c-button--m-plain--hover--BackgroundColor: transparent;
+  --pf-v6-c-button--m-plain--m-clicked--BackgroundColor: transparent;
+  --pf-v6-c-button--hover--BackgroundColor: transparent;
+  --pf-v6-c-button--m-clicked--BackgroundColor: transparent;
+  color: var(--fx-rev-filter-color);
+  background: none;
+}
+/* Pickers and the Most recent drift button share one height (room for the hint line) */
+.fx-rev-toolbar { --fx-rev-control-h: 3rem; }
+.fx-picker-at.pf-v6-c-menu-toggle,
+.fx-picker-base.pf-v6-c-menu-toggle,
+.fx-rev-btn .pf-v6-c-toggle-group__button { min-block-size: var(--fx-rev-control-h); align-items: center; }
+.fx-rev-controls { align-items: stretch; }
+/* Most recent drift and the commit select are mutually exclusive: the inactive one reads as greyed out (still clickable) */
+.fx-rev-btn .pf-v6-c-toggle-group__button:not(.pf-m-selected) { color: var(--pf-t--global--text--color--disabled); }
+.fx-rev-btn .pf-v6-c-toggle-group__button:not(.pf-m-selected) .fx-rev-hint { color: var(--pf-t--global--text--color--disabled); }
+.fx-rev-btn .pf-v6-c-toggle-group__button:not(.pf-m-selected):hover { color: var(--pf-t--global--text--color--regular); }
+/* Revision picker entries: date on the left, ±N differences from Current on the right */
+.fx-rev-option { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; inline-size: 100%; }
+.fx-rev-count { display: inline-flex; align-items: center; flex: none; gap: .125rem; font-size: var(--pf-t--global--font--size--sm); color: var(--pf-t--global--text--color--subtle); }
+.fx-rev-count [data-op='add'] { color: var(--fx-add-text); }
+.fx-rev-count [data-op='remove'] { color: var(--fx-remove-text); }
+.fx-rev-count .fx-num { margin-inline-start: .125rem; }
 /* History indexing progress = history → accent. */
 .fx-progress-accent { --pf-v6-c-progress__indicator--BackgroundColor: var(--fx-accent); --pf-v6-c-progress__bar--before--BackgroundColor: var(--fx-accent); }
 

@@ -27,6 +27,7 @@ import {
   ToolbarItem,
 } from '@patternfly/react-core';
 import { Activity, Cog, FolderTree, GitCommitHorizontal, GitCompareArrows, History, Package, Server, TriangleAlert } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useDiff, useHostHistory, useHosts, useMetrics } from '../api/hooks';
 import { Sparkline } from '../components/charts';
@@ -35,7 +36,7 @@ import { FactBrowser } from '../components/FactBrowser';
 import { NodeDetail } from '../components/NodeDetail';
 import { OpBadges } from '../components/OpIcon';
 import { RevChip } from '../components/RevChip';
-import { RevisionPicker } from '../components/RevisionPicker';
+import { CurrentPicker, PreviousPicker } from '../components/RevisionPicker';
 import { SoftwareTable } from '../components/SoftwareTable';
 import { duration, fullDateTime, pct, relTime, shortDateTime, shortSha } from '../lib/format';
 import { RunRef } from '../components/RunRef';
@@ -43,7 +44,7 @@ import { useScopeCrumbs } from '../components/ScopeCrumbs';
 import { useLinks } from '../lib/scope';
 
 type TabKey = 'changes' | 'facts' | 'packages' | 'services' | 'metrics' | 'history';
-/** Tabs that read one revision against another (the At / Compared to pickers). */
+/** Tabs that read one revision against another (the Current / Previous pickers). */
 const REV_TABS: TabKey[] = ['changes', 'facts', 'packages', 'services'];
 /** Package and service tables come from static facts only. */
 const STATIC_TABS: TabKey[] = ['packages', 'services'];
@@ -56,7 +57,8 @@ export default function HostDetail() {
   const tab = (sp.get('tab') as TabKey) ?? 'changes';
   const kind = (sp.get('kind') as FactKind) ?? 'static';
   const at = sp.get('at') ?? 'HEAD';
-  const compare = sp.get('compare') ?? 'prev';
+  // Default baseline: the last state that differs from `at` (skips runs with identical facts).
+  const compare = sp.get('compare') ?? 'lastchange';
   const path = sp.get('path') ?? undefined;
   const changedOnly = sp.get('changed') === '1';
   const set = (patch: Record<string, string | undefined>) =>
@@ -75,6 +77,14 @@ export default function HostDetail() {
   const crumbs = useScopeCrumbs(host, '/hosts');
   // Packages and services live in the static document, so their revision pickers list static revisions.
   const revKind: FactKind = STATIC_TABS.includes(tab) ? 'static' : kind;
+  const softwareTab = tab === 'packages' || tab === 'services' ? tab : undefined;
+  // Static / dynamic lives inside the views that use it (Changes, Facts, History).
+  const kindToggle = (
+    <ToggleGroup aria-label="Fact kind">
+      <ToggleGroupItem text="Static (drift)" isSelected={kind === 'static'} onChange={() => set({ kind: 'static', path: undefined })} />
+      <ToggleGroupItem text="Dynamic (state)" isSelected={kind === 'dynamic'} onChange={() => set({ kind: 'dynamic', path: undefined })} />
+    </ToggleGroup>
+  );
 
   return (
     <>
@@ -118,34 +128,26 @@ export default function HostDetail() {
       </PageSection>
 
       <PageSection>
-        <Toolbar>
-          <ToolbarContent>
-            {!STATIC_TABS.includes(tab) && (
-            <ToolbarItem>
-              <ToggleGroup aria-label="Fact kind">
-                <ToggleGroupItem text="Static (drift)" isSelected={kind === 'static'} onChange={() => set({ kind: 'static', path: undefined })} />
-                <ToggleGroupItem text="Dynamic (state)" isSelected={kind === 'dynamic'} onChange={() => set({ kind: 'dynamic', path: undefined })} />
-              </ToggleGroup>
-            </ToolbarItem>
-            )}
-            {REV_TABS.includes(tab) && (
-              <>
-                <ToolbarItem>
-                  <RevisionPicker host={host} kind={revKind} mode="at" label="At" value={at} onChange={(v) => set({ at: v === 'HEAD' ? undefined : v })} />
-                </ToolbarItem>
-                <ToolbarItem>
-                  <RevisionPicker host={host} kind={revKind} mode="compare" label="Compared to" value={compare} onChange={(v) => set({ compare: v === 'prev' ? undefined : v })} />
-                </ToolbarItem>
-              </>
-            )}
-          </ToolbarContent>
-        </Toolbar>
+        {REV_TABS.includes(tab) && (
+          <Toolbar className="fx-rev-toolbar">
+            <ToolbarContent>
+              <ToolbarItem>
+                {/* A new Current resets Previous to Most recent drift (a picked commit may not be older any more). */}
+                <CurrentPicker host={host} kind={revKind} category={softwareTab} value={at} onChange={(v) => set({ at: v === 'HEAD' ? undefined : v, compare: undefined })} />
+              </ToolbarItem>
+              <ToolbarItem>
+                <PreviousPicker host={host} kind={revKind} category={softwareTab} value={compare} current={at} onChange={(v) => set({ compare: v === 'lastchange' ? undefined : v })} />
+              </ToolbarItem>
+            </ToolbarContent>
+          </Toolbar>
+        )}
 
         <Tabs activeKey={tab} onSelect={(_e, k) => set({ tab: String(k) })} aria-label="Host views" mountOnEnter unmountOnExit>
           <Tab eventKey="changes" title={<TabTitleText><span className="fx-icon-inline"><GitCompareArrows size={14} aria-hidden /> Changes</span></TabTitleText>}>
-            <ChangesTab host={host} kind={kind} at={at} compare={compare} />
+            <ChangesTab host={host} kind={kind} at={at} compare={compare} kindToggle={kindToggle} />
           </Tab>
           <Tab eventKey="facts" title={<TabTitleText><span className="fx-icon-inline"><FolderTree size={14} aria-hidden /> Facts</span></TabTitleText>}>
+            <div className="fx-row" style={{ marginBlockStart: '1rem' }}>{kindToggle}</div>
             <div className="fx-split" style={{ marginBlockStart: '1rem' }}>
               <Card>
                 <CardHeader actions={{ actions: <Switch id="changed-only" label="Changed only" isChecked={changedOnly} onChange={(_e, v) => set({ changed: v ? '1' : undefined })} isReversed />, hasNoOffset: true }}>
@@ -178,6 +180,7 @@ export default function HostDetail() {
             <MetricsTab host={host} />
           </Tab>
           <Tab eventKey="history" title={<TabTitleText><span className="fx-icon-inline"><History size={14} aria-hidden /> History</span></TabTitleText>}>
+            <div className="fx-row" style={{ marginBlockStart: '1rem' }}>{kindToggle}</div>
             <HistoryTab host={host} kind={kind} onPick={(sha) => set({ tab: 'changes', at: sha, compare: undefined })} />
           </Tab>
         </Tabs>
@@ -186,18 +189,19 @@ export default function HostDetail() {
   );
 }
 
-function ChangesTab({ host, kind, at, compare }: { host: HostRef; kind: FactKind; at: string; compare: string }) {
-  // The diff endpoint takes explicit from/to; resolve symbolic compare choices.
-  const from = compare === 'prev' ? undefined : compare === 'none' ? at : compare === 'lastchange' ? undefined : compare;
-  const lastChange = compare === 'lastchange';
+function ChangesTab({ host, kind, at, compare, kindToggle }: { host: HostRef; kind: FactKind; at: string; compare: string; kindToggle: ReactNode }) {
+  // The diff endpoint resolves symbolic compare choices (lastchange / prev / none) itself.
   const links = useLinks();
-  const hist = useHostHistory(host, kind, true);
-  const lastRev = hist.data?.pages[0]?.revisions[0];
-  const diffTo = lastChange ? lastRev?.sha ?? at : at;
-  const diff = useDiff(host, kind, diffTo, from, !lastChange || !!lastRev);
-  if (diff.isLoading || (lastChange && hist.isLoading)) return <Spinner aria-label="Loading changes" />;
-  if (diff.error) return <Alert isInline variant="danger" title="Could not load diff">{(diff.error as Error).message}</Alert>;
-  if (!diff.data) return null;
+  const diff = useDiff(host, kind, at, compare);
+  if (diff.isLoading || diff.error || !diff.data) {
+    return (
+      <div style={{ marginBlockStart: '1rem', display: 'grid', gap: '1rem', justifyItems: 'start' }}>
+        {kindToggle}
+        {diff.isLoading && <Spinner aria-label="Loading changes" />}
+        {diff.error && <Alert isInline variant="danger" title="Could not load diff">{(diff.error as Error).message}</Alert>}
+      </div>
+    );
+  }
   const d = diff.data;
   const hrefFor = (p: string) => links.host(host, { tab: 'facts', kind, at: d.to, compare: d.from ?? 'none', changed: '1', path: p });
   return (
@@ -205,10 +209,9 @@ function ChangesTab({ host, kind, at, compare }: { host: HostRef; kind: FactKind
       <p className="fx-row" style={{ marginBlockEnd: '1rem' }}>
         <RevChip role="base" sha={d.from} /> → <RevChip role="at" sha={d.to} />
         <span className="fx-subtle">· {d.summary.total} change{d.summary.total === 1 ? '' : 's'}</span>
-        <OpBadges counts={d.summary.ops} />
         {kind === 'dynamic' && <Label isCompact color="purple">Dynamic facts change every run — this is state, not drift</Label>}
       </p>
-      <DiffList changes={d.changes} pathHref={(c) => hrefFor(c.path)} />
+      <DiffList changes={d.changes} pathHref={(c) => hrefFor(c.path)} leading={kindToggle} />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { CommitInfo, FactKind, RunSummary } from '@factotum/core';
+import type { Change, CommitInfo, FactKind, RunSummary } from '@factotum/core';
 import { HTTPException } from 'hono/http-exception';
 import type { Config } from './config.js';
 import type { Repo } from './git/repo.js';
@@ -72,6 +72,45 @@ export function blobAt(db: DB, scopeId: number, host: string, kind: FactKind, se
 
 export function previousCommit(db: DB, seq: number): CommitRow | undefined {
   return db.prepare('SELECT * FROM commits WHERE seq < ? ORDER BY seq DESC LIMIT 1').get(seq) as CommitRow | undefined;
+}
+
+/**
+ * The comparison side of an `at`/`compare` pair: `prev` (the commit before `at`), `none`,
+ * `lastchange` (the last state that differs from `at`: the blob before this host's most recent
+ * change at or before `at`), or any revision (plain commit-vs-commit).
+ */
+export function resolveCompare(db: DB, scopeId: number, host: string, kind: FactKind, at: CommitRow, cmpQ: string) {
+  let cmpSha: string | null = null;
+  let cmpBlob: string | null = null;
+  if (cmpQ === 'lastchange') {
+    const r = db
+      .prepare(
+        `SELECT prev_blob, seq FROM host_revs
+         WHERE scope_id = ? AND host = ? AND kind = ? AND seq <= ? AND prev_blob IS NOT NULL ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(scopeId, host, kind, at.seq) as { prev_blob: string; seq: number } | undefined;
+    if (r) {
+      cmpBlob = r.prev_blob;
+      cmpSha = previousCommit(db, r.seq)?.sha ?? null;
+    }
+  } else if (cmpQ !== 'none') {
+    const cmp = cmpQ === 'prev' ? previousCommit(db, at.seq) : resolveRev(db, cmpQ);
+    if (cmp) {
+      cmpSha = cmp.sha;
+      cmpBlob = blobAt(db, scopeId, host, kind, cmp.seq);
+    }
+  }
+  return { cmpSha, cmpBlob };
+}
+
+/** Changes from blob `a` to blob `b` (either may be null), cached in diff_cache by blob pair. */
+export async function diffBlobs(ctx: Pick<Ctx, 'db' | 'docs'>, a: string | null, b: string | null): Promise<Change[]> {
+  const key = [a ?? '-', b ?? '-'] as const;
+  const cached = ctx.db.prepare('SELECT body FROM diff_cache WHERE blob_a = ? AND blob_b = ?').get(...key) as { body: string } | undefined;
+  if (cached) return JSON.parse(cached.body) as Change[];
+  const changes = a === b ? [] : await ctx.docs.diff(a, b);
+  ctx.db.prepare('INSERT OR REPLACE INTO diff_cache(blob_a, blob_b, body) VALUES (?, ?, ?)').run(key[0], key[1], JSON.stringify(changes));
+  return changes;
 }
 
 export interface ScopedHost {

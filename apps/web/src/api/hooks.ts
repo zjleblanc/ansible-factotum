@@ -2,6 +2,8 @@ import type {
   CompareAcrossHosts,
   DiffResponse,
   FactKind,
+  HostCommits,
+  ResolvedRevs,
   HostHistory,
   HostMetrics,
   HostSummary,
@@ -27,7 +29,10 @@ import { scopeParams, type ScopeFilter } from '../lib/scope';
 const enc = encodeURIComponent;
 const hostBase = (h: HostRef) => `/hosts/${enc(h.org)}/${enc(h.inventory)}/${enc(h.host)}`;
 
-/** Revision selector: 'HEAD', 'HEAD~1', a sha, or for compare: 'prev' | 'lastchange' | 'none'. */
+/**
+ * Revision selector: 'HEAD', 'HEAD~1', a sha, or for compare: 'prev' (the commit before `at`; the API
+ * default) | 'lastchange' (the last state that differs from `at`; the host page default) | 'none'.
+ */
 export type Rev = string;
 
 /** Organization → Inventory tree the user can see (scope picker, display names). */
@@ -118,6 +123,47 @@ export const useSoftware = (host: HostRef, type: SoftwareType, at?: Rev, compare
   useQuery({
     queryKey: ['software', hostKey(host), type, at ?? 'HEAD', compare ?? 'prev'],
     queryFn: () => api<SoftwareResponse>(`${hostBase(host)}/software`, { type, at, compare }),
+    placeholderData: keepPreviousData,
+  });
+
+export interface HostCommitArgs {
+  kind: FactKind;
+  /** at = Current picker (any commit); compare = Previous picker (commits older than `current`). */
+  role: 'at' | 'compare';
+  /** The chosen Current revision; every count is relative to it. */
+  current: Rev;
+  category?: SoftwareType;
+  /** Previous picker: only commits where the host changed and whose state differs from Current. */
+  changesOnly?: boolean;
+  q?: string;
+}
+
+/** Choices for the host page's Current / Previous pickers (paged; search by sha or run id). */
+export const useHostCommits = (host: HostRef, a: HostCommitArgs, enabled = true) =>
+  useInfiniteQuery({
+    queryKey: ['host-commits', hostKey(host), a.kind, a.role, a.current, a.category ?? '', !!a.changesOnly, a.q ?? ''],
+    queryFn: ({ pageParam }) =>
+      api<HostCommits>(`${hostBase(host)}/commits`, {
+        kind: a.kind,
+        role: a.role,
+        current: a.current,
+        category: a.category,
+        changes: a.changesOnly,
+        q: a.q,
+        cursor: pageParam,
+        limit: 30,
+      }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+
+/** The commits a Current / Previous selection resolves to (e.g. which commit "Most recent drift" is). */
+export const useResolvedRevs = (host: HostRef, kind: FactKind, at: Rev, compare?: Rev) =>
+  useQuery({
+    queryKey: ['resolve', hostKey(host), kind, at, compare ?? ''],
+    queryFn: () => api<ResolvedRevs>(`${hostBase(host)}/resolve`, { kind, at, compare }),
     placeholderData: keepPreviousData,
   });
 

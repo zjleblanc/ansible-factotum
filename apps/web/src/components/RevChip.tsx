@@ -7,7 +7,7 @@ import { shortSha } from '../lib/format';
  */
 export function RevChip({ sha, role, label }: { sha?: string | null; role: 'at' | 'base'; label?: string }) {
   const Icon = role === 'at' ? GitCommitHorizontal : History;
-  const name = label ?? (role === 'at' ? 'Viewing' : 'Baseline');
+  const name = label ?? (role === 'at' ? 'Current' : 'Previous');
   return (
     <span className="fx-rev" data-role={role} title={`${name}: ${sha ?? 'none'}`}>
       <Icon size={12} aria-hidden />

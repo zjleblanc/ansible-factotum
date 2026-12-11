@@ -78,7 +78,7 @@ function RevHead({ label, ts, sha }: { label: string; ts: string | null; sha: st
  * (the host page's revision pickers). Static facts: any difference here is drift.
  */
 export function SoftwareTable({ host, type, at, compare }: { host: HostRef; type: SoftwareType; at: string; compare: string }) {
-  const q = useSoftware(host, type, at === 'HEAD' ? undefined : at, compare === 'prev' ? undefined : compare);
+  const q = useSoftware(host, type, at === 'HEAD' ? undefined : at, compare);
   const [search, setSearch] = useState('');
   const term = useDeferredValue(search.trim().toLowerCase());
   const [changedOnly, setChangedOnly] = useState(false);

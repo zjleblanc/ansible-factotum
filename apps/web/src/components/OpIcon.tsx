@@ -14,20 +14,53 @@ export function OpIcon({ op, size = 14 }: { op: ChangeOp; size?: number }) {
   );
 }
 
-/** Compact +n −n ~n badges. Icon + number, never color alone. */
-export function OpBadges({ counts }: { counts: OpCounts }) {
+/**
+ * Compact +n −n ~n badges. Icon + number, never color alone. With `onToggle` they become a filter:
+ * each badge is a toggle button; a hidden type shows as a muted (unread-style) badge.
+ */
+export function OpBadges({
+  counts,
+  active,
+  onToggle,
+}: {
+  counts: OpCounts;
+  /** Types currently shown (filter mode). */
+  active?: ReadonlySet<ChangeOp>;
+  onToggle?: (op: ChangeOp) => void;
+}) {
   if (!counts.add && !counts.remove && !counts.modify) return null;
   return (
-    <span className="fx-tree-badges">
+    <span className={onToggle ? 'fx-tree-badges fx-op-filter' : 'fx-tree-badges'} role={onToggle ? 'group' : undefined} aria-label={onToggle ? 'Show change types' : undefined}>
       {(['add', 'remove', 'modify'] as const).map((op) => {
         if (!counts[op]) return null;
         const I = ICON[op];
-        return (
-          <span key={op} data-op={op} title={`${counts[op]} ${OP_LABEL[op].toLowerCase()}`}>
-            <I size={10} aria-hidden />
+        const label = `${counts[op]} ${OP_LABEL[op].toLowerCase()}`;
+        const body = (
+          <>
+            <I size={onToggle ? 12 : 10} aria-hidden />
             {counts[op]}
             <span className="fx-visually-hidden"> {OP_LABEL[op].toLowerCase()}</span>
-          </span>
+          </>
+        );
+        if (!onToggle) {
+          return (
+            <span key={op} data-op={op} title={label}>
+              {body}
+            </span>
+          );
+        }
+        const on = active?.has(op) ?? true;
+        return (
+          <button
+            key={op}
+            type="button"
+            data-op={op}
+            aria-pressed={on}
+            title={`${label}. Click to ${on ? 'hide' : 'show'} ${OP_LABEL[op].toLowerCase()} changes.`}
+            onClick={() => onToggle(op)}
+          >
+            {body}
+          </button>
         );
       })}
     </span>

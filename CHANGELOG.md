@@ -22,6 +22,19 @@
 ### Fixes
 - Build core before running test and typecheck ([3029487](https://github.com/zjleblanc/ansible-factotum/commit/3029487399086b4be443adcd9c22e6a504acc9a0))
 
+## 2026-12-11 — Redesign host Current / Previous revision pickers
+
+### Added
+- `GET /api/hosts/:org/:inventory/:host/commits` and `/resolve`: paged commit choices (and resolved SHAs) for the host page pickers, with difference counts against the chosen Current revision (fact diffs or package/service row counts)
+- `--fx-current` / `--fx-previous` tokens and a CLAUDE.md rule: comparison-side UI (pickers, menus, chips, columns) uses teal for Current and purple for Previous; green/red +/- marks stay separate
+
+### Changed
+- Host detail: rename At / Compared to → Current / Previous; default Previous is last different state (`lastchange` / "Most recent drift"); changing Current resets Previous to that default
+- Revision pickers: searchable commit menus with ±N differences from Current, optional "host changed" filter on Previous, and role-colored toggles/menus
+- Diff API `from` accepts the same symbolic choices as host `compare` (`prev`, `lastchange`, `none`, or a revision); shared `resolveCompare` and `diffBlobs`
+- Changes tab: static/dynamic toggle lives in the DiffList filter row; op badges are toggles (muted when hidden)
+- Software tables: always send the compare value; label the baseline column "Baseline"
+
 ## 2026-12-09 — Clarify package and service change marks
 
 ### Changed
